@@ -78,10 +78,17 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let act = b.wins.contains(&fg);
             let tp = press_t(k);
             let key = b.pin.map(|p| -(p as isize) - 1).or_else(|| b.wins.first().map(|&w| w as isize)).unwrap_or(0);
-            let att = !act && flash_phase() && flashing_in(&b.wins);
+            let alert = !act && attention_mode() != attention::Mode::Off && flashing_in(&b.wins);
+            let blink_off = alert && attention_mode() == attention::Mode::Blink && !flash_phase();
+            let att = alert && flash_phase();
             wash(dc, tile(x, l.bw), if act { 0.13 } else { 0.0 } + lit(k, hot == k), sc(9));
+            if att {
+                // the whole tile flashes in the accent colour in the lit half of the blink
+                crate::paint::fill(dc, tile(x, l.bw), mix(pal().bg, pal().accent, 0.72), sc(9));
+            }
             let s = (app_rest * (0.7 + 0.3 * appear(key))).round();
-            let lift = hop(key, !b.wins.is_empty(), att && attention_mode() == attention::Mode::Blink) * sc(4) as f32;
+            // the icon keeps bouncing in both halves of the blink; the dark half dims the whole icon as well
+            let lift = hop(key, !b.wins.is_empty(), alert && attention_mode() == attention::Mode::Blink) * sc(4) as f32;
             let ic = match b.pin {
                 Some(p) => PINS.with_borrow(|pins| pins.get(p).map_or(null_mut(), |p| p.icon)),
                 None => b.icon,
@@ -89,7 +96,8 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
             let ic = second::icon_for(b, ic);
             if !ic.is_null() {
-                draw_icon(dc, ic, (cx - s / 2.0).round(), ((h as f32 - s) / 2.0 - sc(1) as f32 - lift).round(), s, tp);
+                let dark = if blink_off { 1.0 } else { 0.0 } + tp;
+                draw_icon(dc, ic, (cx - s / 2.0).round(), ((h as f32 - s) / 2.0 - sc(1) as f32 - lift).round(), s, dark);
                 progress::paint(dc, (cx - s / 2.0).round() as i32, ((h as f32 - s) / 2.0 - sc(1) as f32 - lift).round() as i32, s as i32, &b.wins, true);
             }
             if !b.wins.is_empty() && i18n::style::glass_cfg().dots {

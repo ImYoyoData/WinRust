@@ -210,7 +210,7 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             let version = winrust_common::install::installed_version().unwrap_or_else(|| "unknown".to_string());
             let body = winrust_common::store::issue_tool_body("Bug", "", &version, winrust_common::windows_build(), None);
             let title = tr!("rust_search.issue_from_winrust_store");
-            let url = winrust_common::store::issue_url("HuhDept/WinRust", title, &body);
+            let url = winrust_common::store::issue_url("ImYoyoData/WinRust", title, &body);
             let _ = winrust_common::store::open_in_browser(&url);
         }
         _ => return,

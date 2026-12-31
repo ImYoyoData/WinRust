@@ -100,6 +100,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             // the bar came, went or changed size (it sets the work area), or the screen changed: the icon list follows
             WM_SETTINGCHANGE | WM_DISPLAYCHANGE if desk() => {
                 desk::work_area_changed();
+                fences::reconcile_monitors();
                 if m == WM_DISPLAYCHANGE {
                     ui::set_dpi(ui::dpi_default());
                     desk_alpha::clear_label_cache(); // resolution or monitor DPI changed: refresh the font and cached labels

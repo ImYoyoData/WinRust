@@ -34,7 +34,7 @@ fn new_fence(n: usize, at: Option<Option<POINT>>) -> Fence {
     let pt = at.flatten().unwrap_or(POINT { x: sc(160), y: sc(120) });
     let (fw, fh) = (sc(320), sc(260));
     let title = t!("Группа", "Fence", ja: "収納", pt: "Cerca", zh: "收纳格", es: "Valla", de: "Fence", fr: "Fence", tr: "Çit", tw: "收納格", ko: "펜스", pl: "Zagroda").to_string();
-    Fence { sheets: vec![Sheet::new(&format!("{title} {}", n + 1))], active: 0, x: pt.x, y: pt.y, w: fw, h: fh, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
+    Fence::new(vec![Sheet::new(&format!("{title} {}", n + 1))], 0, pt.x, pt.y, fw, fh)
 }
 
 /// The background menu's "New fence": an empty items sheet near the pointer.
@@ -47,26 +47,24 @@ pub(crate) fn create(h: HWND, at: Option<Option<POINT>>) {
     save();
 }
 
-/// Where the window of a fence opens: at its own place, or at the same spot of the nearest monitor when no monitor shows its
-/// title bar (it was unplugged). Only the window goes there: the saved place comes back with the monitor.
+/// Where the window of a fence opens: at its own virtual-screen place, or clamped into an active monitor's work area
+/// when no monitor shows its title bar (it was unplugged or the monitor layout changed). Physical virtual-screen
+/// coordinates are kept per monitor, so negative coordinates of a display left/above the primary work too.
 fn shown_at(x: i32, y: i32, fw: i32, fh: i32) -> (i32, i32) {
-    let title = RECT { left: x, top: y, right: x.saturating_add(fw), bottom: y.saturating_add(title_h()) };
-    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..unsafe { std::mem::zeroed() } };
-    let gone = unsafe { MonitorFromRect(&title, MONITOR_DEFAULTTONULL).is_null() && GetMonitorInfoW(MonitorFromRect(&title, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 };
-    if !gone { return (x, y); }
-    let RECT { left, top, right, bottom } = mi.rcWork;
-    // not just the nearest edge: fences that stood side by side would all land on top of each other
-    let (x, y) = (left + x.saturating_sub(left).rem_euclid(right - left), top + y.saturating_sub(top).rem_euclid(bottom - top));
-    detached_position(x, y, fw, fh, left, top, right, bottom)
+    let mons = monitors();
+    place_in_monitors(x, y, fw, fh, &mons, true)
 }
 
 pub(crate) fn show(h: HWND, i: usize) {
     register_class();
-    let (fx, fy, fw, fh, title) = FENCES.lock().map(|f| {
+    let (rect, stored_h, title) = FENCES.lock().map(|f| {
         let f = &f[i];
-        (f.x, f.y, f.w, f.h, format!("fence {i}"))
-    }).unwrap_or((0, 0, 0, 0, String::new()));
-    let (fx, fy) = shown_at(fx, fy, fw, fh);
+        init_anim(f);
+        let stored = RECT { left: f.x, top: f.y, right: f.x + f.w, bottom: f.y + f.h };
+        (display_rect(stored, f.anim.borrow().fold), f.h, format!("fence {i}"))
+    }).unwrap_or((RECT { left: 0, top: 0, right: 0, bottom: 0 }, sc(260), String::new()));
+    let (fx, fy) = shown_at(rect.left, rect.top, rect.right - rect.left, stored_h.max(rect.bottom - rect.top));
+    let (fw, fh) = (rect.right - rect.left, rect.bottom - rect.top);
     let inst = unsafe { GetModuleHandleW(ptr::null()) };
     // an owned popup, not a child: the owner contract keeps the fence above the desktop (whose own reloads raise the
     // full-screen icon list and would fight a sibling) and below every normal application window, like Fences does.
@@ -81,8 +79,18 @@ pub(crate) fn show(h: HWND, i: usize) {
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, i as isize) };
         lower_fence(hwnd);
         register_drop(hwnd as isize);
-        if let Ok(f) = FENCES.lock() { if let Some(f) = f.get(i) { f.hwnd.set(hwnd as isize); } }
-        apply_opacity(hwnd);
+        let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
+        if let Ok(mut fences) = FENCES.lock() {
+            if let Some(f) = fences.get_mut(i) {
+                f.hwnd.set(hwnd as isize);
+                f.dpi.set(dpi);
+                // Keep stored geometry in step with the shown place: if a monitor was unplugged the window opened on
+                // the fallback monitor, and dragging/snapping must start from where it actually is.
+                f.x = fx;
+                f.y = fy;
+            }
+        }
+        apply_opacity(hwnd, i);
     }
 }
 
@@ -93,8 +101,10 @@ pub(crate) fn show(h: HWND, i: usize) {
 /// background-opacity menu. The blur and corner attributes are reapplied on each call, as since #4312: while
 /// following the bar, the glass state can flip on any tick when the bar crosses 100 %, and reapplying is two
 /// attribute calls per fence per tick. Reading the choice here does no file IO (memory after its one load).
-pub(crate) fn apply_opacity(hwnd: HWND) {
-    let glass = fence_blur_enabled(fence_opacity_setting(), style::bar_opacity());
+pub(crate) fn apply_opacity(hwnd: HWND, i: usize) {
+    let own = FENCES.lock().ok().and_then(|f| f.get(i).map(|f| f.opacity)).flatten();
+    let setting = own.or(fence_opacity_setting());
+    let glass = fence_blur_enabled(setting, style::bar_opacity());
     // Windows 11 rounds the window like the body's painted corners, or the blur would show square ones; 1 = square
     let corner: i32 = if glass { DWMWCP_ROUND } else { DWMWCP_DONOTROUND };
     unsafe {
@@ -113,8 +123,8 @@ pub(crate) fn refresh_look(h: HWND) {
     }
     poll_folder_sheets();
     prune_missing_item_members(); // Shell delete/cut/rename from an item menu removes or renames the real desktop file
-    let hwnds: Vec<isize> = FENCES.lock().map(|f| f.iter().map(|f| f.hwnd.get()).collect()).unwrap_or_default();
-    for hwnd in hwnds { if hwnd != 0 { lower_fence(hwnd as *mut _); apply_opacity(hwnd as *mut _); unsafe { InvalidateRect(hwnd as *mut _, ptr::null(), 0) }; } }
+    let hwnds: Vec<(usize, isize)> = FENCES.lock().map(|f| f.iter().enumerate().map(|(k, f)| (k, f.hwnd.get())).collect()).unwrap_or_default();
+    for (k, hwnd) in hwnds { if hwnd != 0 { lower_fence(hwnd as *mut _); apply_opacity(hwnd as *mut _, k); unsafe { InvalidateRect(hwnd as *mut _, ptr::null(), 0) }; } }
 }
 
 // (the former self-probe on the 2 s timer is gone: the UI thread probing itself proved nothing; the independent

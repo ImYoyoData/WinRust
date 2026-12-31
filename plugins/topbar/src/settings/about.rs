@@ -60,6 +60,8 @@ pub(super) fn rows() -> Vec<Row> {
             if unsafe { super::hist::set_text(WIN.get(), include_str!("../status/system-icons-NOTICES.txt")) } { COPIED.set(Some(1)) }
         }).hint(if COPIED.get() == Some(1) { copied } else { "" }),
         Row::new(t!("Проект на GitHub", "The project on GitHub", ar: "المشروع على GitHub", ja: "GitHub のプロジェクト", pt: "O projeto no GitHub", zh: "GitHub 上的项目", es: "El proyecto en GitHub", de: "Das Projekt auf GitHub", fr: "Le projet sur GitHub", tr: "GitHub'daki proje", tw: "GitHub 上的專案", ko: "GitHub 프로젝트", uk: "Проєкт на GitHub", pl: "Projekt na GitHubie"), Kind::Action, move |_| unsafe { crate::open(&wide(project)) }).hint(project.trim_start_matches("https://")),
+        Row::new(t!("Исходный автор", "Original author", ar: "المؤلف الأصلي", ja: "原作者", pt: "Autor original", zh: "原作者", es: "Autor original", de: "Ursprünglicher Autor", fr: "Auteur original", tr: "Özgün yazar", tw: "原作者", ko: "원저자", uk: "Оригінальний автор", pl: "Pierwotny autor"), Kind::Action, |_| unsafe { crate::open(&wide("https://github.com/HuhDept")) }).hint("HuhDept"),
+        Row::new(t!("Текущий сопровождающий", "Current maintainer", ar: "المشرف الحالي", ja: "現在のメンテナー", pt: "Mantenedor atual", zh: "当前维护者", es: "Mantenedor actual", de: "Aktueller Betreuer", fr: "Mainteneur actuel", tr: "Güncel bakımcı", tw: "目前維護者", ko: "현재 관리자", uk: "Поточний супровідник", pl: "Obecny opiekun"), Kind::Action, |_| unsafe { crate::open(&wide("https://github.com/ImYoyoData")) }).hint("Yoyo (ImYoyoData)"),
         Row::new(t!("Проверить наличие обновлений", "Check for updates", ar: "التحقق من وجود تحديثات", ja: "更新プログラムのチェック", pt: "Verificar atualizações", zh: "检查更新", es: "Buscar actualizaciones", de: "Nach Updates suchen", fr: "Rechercher des mises à jour", tr: "Güncellemeleri denetle", tw: "檢查更新", uk: "Перевірити наявність оновлень", pl: "Sprawdź aktualizacje"), Kind::Action, move |_| start(installed.clone())).hint(said(&state)),
     ];
     if let Check::Done(Some(new)) = state {
@@ -87,6 +89,6 @@ mod tests {
     #[test]
     fn the_section_is_the_last_one() {
         assert_eq!(sections().len(), SECTION + 1);
-        assert_eq!(rows().iter().filter(|r| r.live()).count(), 4); // nothing was checked: no update to offer
+        assert_eq!(rows().iter().filter(|r| r.live()).count(), 6); // nothing was checked: no update to offer yet
     }
 }

@@ -16,12 +16,18 @@ pub(crate) fn sheet_drop_target(src_f: usize, screen: POINT) -> Option<SheetDrop
         let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
         unsafe { GetWindowRect(hw as *mut _, &mut rc) };
         if screen.x < rc.left || screen.x >= rc.right || screen.y < rc.top || screen.y >= rc.bottom { continue; }
+        if f.locked { return None; }
         let mut pt = screen;
         unsafe { ScreenToClient(hw as *mut _, &mut pt) };
         let n = f.sheets.len();
+        let mut client = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        unsafe { GetClientRect(hw as *mut _, &mut client) };
         return crate::ui::at_dpi_of(hw as *mut _, || {
             if k == src_f && pt.y >= title_h() { return None; }
-            let slot = if pt.y < title_h() { tab_insert_slot(pt.x, n) } else { n };
+            let slot = if pt.y < title_h() {
+                let layout = title_layout(client.right, n, f.tab_scroll.get());
+                insert_slot(&layout, pt.x)
+            } else { n };
             Some(SheetDrop::Fence { fence: k, slot })
         });
     }
@@ -123,6 +129,10 @@ pub(crate) fn drop_dragged_sheet(h: HWND, i: usize, d: SheetDrag, drop: POINT) -
             false
         }
         SheetDrop::Fence { fence: dst, slot } => {
+            if FENCES.lock().ok().and_then(|f| f.get(dst).map(|f| f.locked)).unwrap_or(true) {
+                invalidate_fence(i);
+                return false;
+            }
             let result = FENCES.lock().ok().and_then(|mut fences| {
                 let mv = move_sheet(&mut fences, i, d.from, dst, slot)?;
                 if mv.removed_hwnd != 0 {

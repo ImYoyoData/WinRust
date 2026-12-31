@@ -111,12 +111,18 @@ pub(crate) fn choice_hit(w: i32, h: i32, pt: POINT) -> Option<DropAction> {
 /// The folder a drop at `pt` goes into, with the item-cell rectangle to put the menu beside: a folder item under the
 /// pointer, or a mirror sheet's mapped folder (then anchored at the pointer). For an ordinary items sheet only a
 /// folder item is a target; a file, a gap or the title is not.
+#[cfg(test)]
 pub(crate) fn folder_for_drop(sheet: &Sheet, w: i32, h: i32, pt: POINT, is_dir: impl Fn(&Path) -> bool) -> Option<(PathBuf, RECT)> {
+    folder_for_drop_scroll(sheet, w, h, pt, 0, is_dir)
+}
+
+/// The same, taking the active sheet's vertical scroll offset.
+pub(crate) fn folder_for_drop_scroll(sheet: &Sheet, w: i32, h: i32, pt: POINT, scroll: i32, is_dir: impl Fn(&Path) -> bool) -> Option<(PathBuf, RECT)> {
     if pt.x < 0 || pt.y < 0 || pt.x >= w || pt.y >= h { return None; }
-    if let Some(k) = item_at(pt, sheet, w, sheet.items.len()) {
+    if let Some(k) = item_at_scroll(pt, sheet, w, sheet.items.len(), scroll) {
         let path = item_path(sheet, &sheet.items[k]);
         if is_dir(&path) {
-            return Some((path, anchor_for_item(k, w, sheet)));
+            return Some((path, anchor_for_item_scroll(k, w, sheet, scroll)));
         }
     }
     sheet.dir().filter(|_| pt.y >= title_h()).cloned().map(|dir| (dir, RECT { left: pt.x, top: pt.y, right: pt.x + 1, bottom: pt.y + 1 }))

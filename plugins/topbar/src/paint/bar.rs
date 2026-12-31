@@ -131,7 +131,9 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             let r = RECT { left: x, top, right: x + bw, bottom: bot };
             let labeled = show_labels() && i > 0 && !b.wins.is_empty() && bw > l.bw + sc(16);
             let act = b.wins.contains(&fg);
-            let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
+            let alert = !act && attention_mode() != attention::Mode::Off && flashing_in(&b.wins);
+            let blink_off = alert && attention_mode() == attention::Mode::Blink && !flash_phase();
+            let att = alert && flash_phase(); // flashing: blinks until it is activated (#129)
             let (th, ta, tp) = (if lifted { 1.0 } else { hv(i as i32, hot == i as i32) }, hv(2000 + i as i32, act), press_t(i as i32));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
@@ -142,7 +144,8 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
                 fill(dc, r, base, rad);
             }
             if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
+                // the whole button flashes in the accent colour, not just a corner dot
+                fill(dc, r, mix(pal().bg, pal().accent, 0.72), rad);
             }
             if i == 0 {
                 // Windows logo in four tiles, lit from the top left; grows a little on hover, squeezes on click
@@ -158,7 +161,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
                 let isz = (icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp)) as i32;
                 let (pl, gl) = bar_label_pad();
                 let ix = x + pl;
-                task_icon(dc, ic, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
+                task_icon(dc, ic, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, isz, att, blink_off, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
                 text(dc, &b.title, RECT { left: ix + isz + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
@@ -170,7 +173,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
                 // squeezes a little on click, lifts a pixel on hover; the size itself never changes
                 let want = bar_compact_icon();
                 let isz = (want.min(bw - sc(6)).min(bot - top - sc(4)) as f32 * (1.0 - 0.10 * tp)) as i32;
-                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
+                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32, isz, att, blink_off, &b.wins);
                 if !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let pw = sc(6) + (sc(12) as f32 * ta) as i32; // the running-app pill stretches when its window is active

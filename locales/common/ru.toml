@@ -43,7 +43,7 @@
 "common_lib.close" = "Закрыть"
 "common_lib.install_unsigned_build_commit" = "Установить неподписанную сборку Commit {short_sha}?"
 "common_lib.build_commit_run_sha_256_does_not_carry" = "Сборка Commit {short_sha} (запуск #{run_number}, SHA-256 {sha256_short}…) не имеет подписи издателя Ed25519."
-"common_lib.only_huhdept_winrust_repository_main_bra" = "Проверены только репозиторий HuhDept/WinRust, main, build.yml, коммит и SHA-256 из GitHub Actions."
+"common_lib.only_huhdept_winrust_repository_main_bra" = "Проверены только репозиторий ImYoyoData/WinRust, main, build.yml, коммит и SHA-256 из GitHub Actions."
 "common_lib.this_confirmation_applies_only_to_this_b" = "Подтверждение действует только для этой сборки. Компоненты и настройки сохранятся."
 "common_lib.install_anyway" = "Всё равно установить"
 "common_lib.this_cpu_architecture_is_not_supported_f" = "Архитектура не поддерживается для dev-сборок."

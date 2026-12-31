@@ -43,7 +43,7 @@
 "common_lib.close" = "關閉"
 "common_lib.install_unsigned_build_commit" = "要安裝未簽章建置 Commit {short_sha} 嗎？"
 "common_lib.build_commit_run_sha_256_does_not_carry" = "建置 Commit {short_sha}（執行 #{run_number}，SHA-256 {sha256_short}…）沒有發行者 Ed25519 簽章。"
-"common_lib.only_huhdept_winrust_repository_main_bra" = "僅驗證了 HuhDept/WinRust 儲存庫、main 分支、build.yml、提交與 GitHub Actions 的 SHA-256 完整性。"
+"common_lib.only_huhdept_winrust_repository_main_bra" = "僅驗證了 ImYoyoData/WinRust 儲存庫、main 分支、build.yml、提交與 GitHub Actions 的 SHA-256 完整性。"
 "common_lib.this_confirmation_applies_only_to_this_b" = "此確認僅適用於此建置，已安裝的元件與設定將會保留。"
 "common_lib.install_anyway" = "仍然安裝"
 "common_lib.this_cpu_architecture_is_not_supported_f" = "此處理器架構不支援開發者建置。"

@@ -96,9 +96,11 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
             let away = crate::opt(crate::Opt::OwnMonitor) != 0 && if extra { b.mon != 0 } else { b.mon == 0 };
             let labeled = crate::bar_labels() && i > 0 && !away && !b.wins.is_empty() && bw > sc(60);
             let act = !away && b.wins.contains(&fg);
-            let att = !act && flash_phase() && flashing_in(&b.wins);
+            let alert = !act && attention_mode() != attention::Mode::Off && flashing_in(&b.wins);
+            let blink_off = alert && attention_mode() == attention::Mode::Blink && !flash_phase();
+            let att = alert && flash_phase();
             if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
+                fill(dc, r, mix(pal().bg, pal().accent, 0.72), rad);
             } else if act {
                 fill(dc, r, mix(pal().active, pal().accent, 0.12), rad);
             } else {
@@ -122,7 +124,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
                 let isz = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
                 let (pl, gl) = bar_label_pad();
                 let ix = x + pl;
-                task_icon(dc, ic, ix, mid - isz / 2 - sc(1), isz, att, &b.wins);
+                task_icon(dc, ic, ix, mid - isz / 2 - sc(1), isz, att, blink_off, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
                 text(dc, &b.title, RECT { left: ix + isz + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
@@ -131,7 +133,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
                 app_mark(dc, RECT { left: x + (bw - pw) / 2, top: bot - bar_mark_gap(), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, col, act || att, false);
             } else {
                 let isz = bar_compact_icon().min(bw - sc(6));
-                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2), isz, att, &b.wins);
+                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2), isz, att, blink_off, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let pw = if act { sc(18) } else { sc(6) };
                     app_pill(dc, RECT { left: x + (bw - pw) / 2, top: bot - bar_mark_gap(), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, if act || att { pal().accent } else { pal().dim }, act || att);

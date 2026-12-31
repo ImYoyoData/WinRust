@@ -35,7 +35,7 @@
 "common_lib.close" = "닫기"
 "common_lib.install_unsigned_build_commit" = "서명되지 않은 빌드 Commit {short_sha}을(를) 설치하시겠습니까?"
 "common_lib.build_commit_run_sha_256_does_not_carry" = "빌드 Commit {short_sha}(실행 #{run_number}, SHA-256 {sha256_short}…)에는 게시자 Ed25519 서명이 없습니다."
-"common_lib.only_huhdept_winrust_repository_main_bra" = "HuhDept/WinRust 저장소, main, build.yml, 커밋 및 GitHub Actions SHA-256 무결성만 확인되었습니다."
+"common_lib.only_huhdept_winrust_repository_main_bra" = "ImYoyoData/WinRust 저장소, main, build.yml, 커밋 및 GitHub Actions SHA-256 무결성만 확인되었습니다."
 "common_lib.this_confirmation_applies_only_to_this_b" = "이 확인은 이 빌드에만 적용됩니다. 설치된 구성 요소와 설정은 유지됩니다."
 "common_lib.install_anyway" = "계속 설치"
 "common_lib.this_cpu_architecture_is_not_supported_f" = "이 CPU 아키텍처는 개발자 빌드를 지원하지 않습니다."

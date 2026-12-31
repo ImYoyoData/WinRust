@@ -49,13 +49,15 @@ pub(super) unsafe fn paint_bar(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let r = cell(y, l.bw);
             let mid = y + l.bw / 2;
             let act = b.wins.contains(&fg);
-            let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
+            let alert = !act && attention_mode() != attention::Mode::Off && flashing_in(&b.wins);
+            let blink_off = alert && attention_mode() == attention::Mode::Blink && !flash_phase();
+            let att = alert && flash_phase(); // flashing: blinks until it is activated (#129)
             let (th, ta, tp) = (hv(i as i32, hot == i as i32), hv(2000 + i as i32, act), press_t(i as i32));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 fill(dc, r, mix(mix(mix(pill, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), round);
             }
             if att {
-                fill(dc, r, mix(pill, pal().accent, 0.4), round);
+                fill(dc, r, mix(pill, pal().accent, 0.72), round);
             }
             if i == 0 {
                 start_logo(dc, r, th, tp);
@@ -76,7 +78,7 @@ pub(super) unsafe fn paint_bar(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             // with a logo drawn, task_icon still adds the badges and progress bar
             let logo = super::app_logo::draw(dc, b, icx - isz / 2, mid - isz / 2, isz);
             let quiet = super::app_logo::is_discord(b); // no badge and no dot
-            task_icon(dc, if logo { null_mut() } else { ic }, icx - isz / 2, mid - isz / 2, isz, att && !quiet, if quiet { &[] } else { &b.wins });
+            task_icon(dc, if logo { null_mut() } else { ic }, icx - isz / 2, mid - isz / 2, isz, att && !quiet, blink_off && !quiet, if quiet { &[] } else { &b.wins });
             if titles && !b.wins.is_empty() {
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };

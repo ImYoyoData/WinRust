@@ -5,7 +5,7 @@ workarounds that users can apply today. Each entry links the upstream issue for 
 
 ## Coodesker (酷呆桌面) groups disappear after Replace Explorer
 
-Related issue: [#4251](https://github.com/HuhDept/WinRust/issues/4251) (open).
+Related issue: [#4251](https://github.com/ImYoyoData/WinRust/issues/4251) (open).
 
 With WinRust as the desktop shell, Coodesker may still be running but its desktop groups
 are not drawn over WinRust's desktop; icons appear outside their groups.
@@ -22,7 +22,7 @@ are not drawn over WinRust's desktop; icons appear outside their groups.
 
 ## Microsoft Pinyin candidate window does not show on Windows 10 after replacing Explorer
 
-Related issue: [#1120](https://github.com/HuhDept/WinRust/issues/1120) (open).
+Related issue: [#1120](https://github.com/ImYoyoData/WinRust/issues/1120) (open).
 
 ### Affected setup
 

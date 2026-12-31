@@ -85,7 +85,7 @@ pub(crate) unsafe fn handle_fence_sizing(i: usize, wp: WPARAM, lp: LPARAM) -> LR
         let r = &mut *(lp as *mut RECT);
         let sheets = FENCES.lock().map(|f| f.get(i).map(|f| f.sheets.len()).unwrap_or(1)).unwrap_or(1);
         let min_w = min_fence_width(sheets);
-        let min_h = title_h() + sc(PAD) * 2;
+        let min_h = min_fence_height();
         let (xs, ys) = snap_targets_for(i, r);
         snap_sizing_rect(r, wp as u32, &xs, &ys, sc(SNAP_THRESHOLD), min_w, min_h);
     }
@@ -95,9 +95,9 @@ pub(crate) unsafe fn handle_fence_sizing(i: usize, wp: WPARAM, lp: LPARAM) -> LR
 /// Snaps a dragged fence's proposed `(raw_x, raw_y)` origin against sibling fences and monitor work-area edges.
 pub(crate) unsafe fn snapped_move_origin(h: HWND, i: usize, raw_x: i32, raw_y: i32) -> (i32, i32) {
     unsafe {
-        let mut wr = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-        GetWindowRect(h, &mut wr);
-        let raw = RECT { left: raw_x, top: raw_y, right: raw_x + (wr.right - wr.left), bottom: raw_y + (wr.bottom - wr.top) };
+        let _ = h;
+        let (w, ht) = FENCES.lock().ok().and_then(|f| f.get(i).map(|f| (f.w, f.h))).unwrap_or((sc(320), sc(260)));
+        let raw = RECT { left: raw_x, top: raw_y, right: raw_x + w, bottom: raw_y + ht };
         let (xs, ys) = snap_targets_for(i, &raw);
         let snapped = snap_move_rect(raw, &xs, &ys, sc(SNAP_THRESHOLD));
         (snapped.left, snapped.top)

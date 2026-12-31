@@ -195,9 +195,9 @@ mod bar_tests {
                 PatBlt(dc, 0, 0, 96, 96, BLACKNESS);
                 let x = 8 + size - size / 5 + shift;
                 let y = 8 + size / 5 - shift;
-                task_icon(dc, null_mut(), 8, 8, size, false, &[]);
+                task_icon(dc, null_mut(), 8, 8, size, false, false, &[]);
                 assert_eq!(GetPixel(dc, x, y), 0);
-                task_icon(dc, null_mut(), 8, 8, size, true, &[]);
+                task_icon(dc, null_mut(), 8, 8, size, true, false, &[]);
                 assert_eq!(GetPixel(dc, x, y), BAD);
                 assert_eq!(GetPixel(dc, 8 + size / 2, 8 + size / 2), 0);
                 // At 64px and 100% scale the three pixels outside the icon are the rim.

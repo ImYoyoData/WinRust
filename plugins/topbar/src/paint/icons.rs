@@ -173,13 +173,35 @@ unsafe fn exe_icon_of(h: HWND) -> HICON {
     })
 }
 
-/// Anchor the attention marker to the icon so it follows hover, press and DPI scaling.
-pub(crate) unsafe fn task_icon(dc: HDC, icon: HICON, x: i32, y: i32, size: i32, attention: bool, wins: &[HWND]) {
+/// Draws an icon dimmed onto `dc` by blending it over a copy of `dc`'s pixels (the dark half of an attention blink).
+unsafe fn draw_dimmed(dc: HDC, x: i32, y: i32, icon: HICON, size: i32) {
+    if icon.is_null() || size <= 0 { return; }
+    let tmp = CreateCompatibleDC(dc);
+    if tmp.is_null() {
+        DrawIconEx(dc, x, y, icon, size, size, 0, null_mut(), DI_NORMAL);
+        return;
+    }
+    let bmp = CreateCompatibleBitmap(dc, size, size);
+    if !bmp.is_null() {
+        let old = SelectObject(tmp, bmp);
+        BitBlt(tmp, 0, 0, size, size, dc, x, y, SRCCOPY);
+        DrawIconEx(tmp, 0, 0, icon, size, size, 0, null_mut(), DI_NORMAL);
+        let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 84, AlphaFormat: 0 };
+        AlphaBlend(dc, x, y, size, size, tmp, 0, 0, size, size, blend);
+        SelectObject(tmp, old);
+        DeleteObject(bmp);
+    }
+    DeleteDC(tmp);
+}
+
+/// Anchor the attention marker to the icon so it follows hover, press and DPI scaling. `blink_off`: the dark half of
+/// the attention blink dims the whole icon, so the icon itself flashes instead of only jumping or tinting its button.
+pub(crate) unsafe fn task_icon(dc: HDC, icon: HICON, x: i32, y: i32, size: i32, attention: bool, blink_off: bool, wins: &[HWND]) {
     if size <= 0 {
         return;
     }
     if !icon.is_null() {
-        icon_contrast::draw(dc, x, y, icon, size); // faint glyphs get a backing (#533)
+        if blink_off { draw_dimmed(dc, x, y, icon, size); } else { icon_contrast::draw(dc, x, y, icon, size); } // faint glyphs get a backing (#533)
     }
     let badge = overlay_for(wins);
     if !badge.is_null() {

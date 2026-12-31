@@ -190,9 +190,11 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             let mid = y + bh / 2;
             let away = crate::opt(crate::Opt::OwnMonitor) != 0 && if extra { b.mon != 0 } else { b.mon == 0 };
             let act = !away && b.wins.contains(&fg);
-            let att = !act && flash_phase() && flashing_in(&b.wins);
+            let alert = !act && attention_mode() != attention::Mode::Off && flashing_in(&b.wins);
+            let blink_off = alert && attention_mode() == attention::Mode::Blink && !flash_phase();
+            let att = alert && flash_phase();
             if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
+                fill(dc, r, mix(pal().bg, pal().accent, 0.72), rad);
             } else if act {
                 fill(dc, r, mix(pal().active, pal().accent, 0.12), rad);
             } else {
@@ -217,7 +219,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
                 let want = bar_compact_icon();
                 let full = fit::side_compact_icon(want, bh, rgt - lft, fit::side_paint_air(want, bh, icon_air()), sc(12));
                 let (pl, gl) = bar_label_pad();
-                task_icon(dc, ic, lft + pl, mid - full / 2, full, att, &b.wins);
+                task_icon(dc, ic, lft + pl, mid - full / 2, full, att, blink_off, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
@@ -227,7 +229,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             } else {
                 let want = bar_compact_icon();
                 let isz = fit::side_compact_icon(want, bh, rgt - lft, fit::side_paint_air(want, bh, icon_air()), sc(12));
-                task_icon(dc, ic, cx - isz / 2, mid - isz / 2, isz, att, &b.wins);
+                task_icon(dc, ic, cx - isz / 2, mid - isz / 2, isz, att, blink_off, &b.wins);
             }
             if !away && !b.wins.is_empty() {
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);

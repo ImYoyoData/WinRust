@@ -257,6 +257,8 @@ pub(crate) fn blink_pending() -> bool {
 pub(crate) unsafe fn redraw_attention(hwnd: HWND) {
     InvalidateRect(hwnd, null(), 0);
     second::invalidate();
+    shelf::update(); // the dock's folded notch blinks too
+    second::notches();
     let fly = TRAYFLY.get();
     if !fly.is_null() { InvalidateRect(fly, null(), 0); }
     let pv = thumbs::PVWND.get();

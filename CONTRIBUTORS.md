@@ -1,5 +1,7 @@
 # Contributors
 
+WinRust was originally created by [HuhDept](https://github.com/HuhDept). This repository is maintained by [Yoyo (ImYoyoData)](https://github.com/ImYoyoData) as the current fork/maintainer, and all original authorship and community credit remain with HuhDept and the contributors below.
+
 WinRust is stronger because of the time, ideas, code, testing, and feedback shared by its community. We are sincerely grateful to every contributor recognized below for helping improve the project and make it useful to others. The current `main` history credits 139 contributors through commits. The list also recognizes the original creator of Oxid, [@bloodyhill](https://github.com/bloodyhill), and project maintainers [@Lemxy](https://github.com/Lemxy) and [@ValkyrieOS](https://github.com/ValkyrieOS). Pull request numbers are shown where they could be matched to the contribution history.
 
 | Contributor | Pull requests or role |

@@ -64,7 +64,7 @@ pub(crate) fn press_item(i: usize, k: usize, ctrl: bool, shift: bool) -> Option<
                 }
             }
             changed.push(f.hwnd.get());
-            if can_drag {
+            if can_drag && !f.locked {
                 pending = Some(ItemDrag { fence: i, item: k, start_x: 0, start_y: 0, dragging: false, collapse_on_up: collapse, target: None });
             }
         }
@@ -121,7 +121,8 @@ pub(crate) fn release_items(h: HWND, i: usize, indices: &[usize]) -> bool {
     if let Ok(mut fences) = FENCES.lock() {
         if let Some(f) = fences.get_mut(i) {
             let active = f.active;
-            if let Some(s) = f.sheets.get_mut(active).filter(|s| s.dir().is_none()) {
+            let locked = f.locked;
+            if let Some(s) = f.sheets.get_mut(active).filter(|s| s.dir().is_none() && !locked) {
                 removed = release_names(&mut s.items, indices);
             }
             if removed > 0 { f.sel.borrow_mut().clear(); }

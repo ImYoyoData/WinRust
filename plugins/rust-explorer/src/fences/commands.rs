@@ -25,8 +25,9 @@ pub(crate) unsafe fn context_menu(h: HWND, i: usize, pt: POINT) {
     let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     GetClientRect(h, &mut rc);
     let n = FENCES.lock().ok().and_then(|f| f.get(i).and_then(|f| f.sheets.get(f.active)).map(|s| s.items.len())).unwrap_or(0);
+    let scroll = FENCES.lock().ok().and_then(|f| f.get(i).map(|f| f.scroll.get())).unwrap_or(0);
     let mut sp = pt; ClientToScreen(h, &mut sp);
-    match FENCES.lock().ok().and_then(|f| f.get(i).and_then(|f| f.sheets.get(f.active)).and_then(|sh| item_at(pt, sh, rc.right, n))) {
+    match FENCES.lock().ok().and_then(|f| f.get(i).and_then(|f| f.sheets.get(f.active)).and_then(|sh| item_at_scroll(pt, sh, rc.right, n, scroll))) {
         Some(k) => {
             // Explorer's multi-selection rule: right-click an unselected item selects only it; right-click any member
             // of the current selection keeps the whole selection so the menu command applies to every selected item.

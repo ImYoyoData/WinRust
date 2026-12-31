@@ -32,14 +32,16 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let r = cell(y, l.bw);
             let mid = y + l.bw / 2;
             let act = b.wins.contains(&fg);
-            let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
+            let alert = !act && attention_mode() != attention::Mode::Off && flashing_in(&b.wins);
+            let blink_off = alert && attention_mode() == attention::Mode::Blink && !flash_phase();
+            let att = alert && flash_phase(); // flashing: blinks until it is activated (#129)
             let (th, ta, tp) = (hv(i as i32, hot == i as i32), hv(2000 + i as i32, act), press_t(i as i32));
             let rest = side_button_bg(titles && i != 0 && !b.wins.is_empty());
             if rest != pal().bg || th > 0.01 || ta > 0.01 || tp > 0.0 {
                 fill(dc, r, mix(mix(mix(rest, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), bar_btn_rad());
             }
             if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), sc(8));
+                fill(dc, r, mix(pal().bg, pal().accent, 0.72), sc(8));
             }
             if i == 0 {
                 start_logo(dc, r, th, tp);
@@ -59,7 +61,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let isz = (full as f32 * (1.0 - 0.10 * tp)) as i32;
             let (pl, gl) = bar_label_pad();
             let icx = if titles { lft + pl + full / 2 } else { cx };
-            task_icon(dc, ic, icx - isz / 2, mid - isz / 2, isz, att, &b.wins);
+            task_icon(dc, ic, icx - isz / 2, mid - isz / 2, isz, att, blink_off, &b.wins);
             if titles && !b.wins.is_empty() {
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };

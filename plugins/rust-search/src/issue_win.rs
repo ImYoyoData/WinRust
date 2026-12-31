@@ -120,13 +120,13 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             let title = get_edit(EDIT_TITLE.load(std::sync::atomic::Ordering::Relaxed) as HWND);
             let desc = get_edit(EDIT_DESC.load(std::sync::atomic::Ordering::Relaxed) as HWND);
             if typ == 3 {
-                let _ = winrust_common::store::open_in_browser(&winrust_common::store::advisory_url("HuhDept/WinRust"));
+                let _ = winrust_common::store::open_in_browser(&winrust_common::store::advisory_url("ImYoyoData/WinRust"));
                 let _ = DestroyWindow(h); return;
             }
             let version = winrust_common::install::installed_version().unwrap_or_else(|| "unknown".to_string());
             let body = winrust_common::store::issue_tool_body(kind, &desc, &version, winrust_common::windows_build(), None);
             let t = if title.is_empty() { trf!("rust_search.from_winrust", kind = kind) } else { title };
-            let url = winrust_common::store::issue_url("HuhDept/WinRust", &t, &body);
+            let url = winrust_common::store::issue_url("ImYoyoData/WinRust", &t, &body);
             let _ = winrust_common::store::open_in_browser(&url);
             let _ = DestroyWindow(h);
         }

@@ -5,10 +5,10 @@
 <p align="center"><b>Ваша Windows без зайвого.</b><br>Панель завдань, Провідник, пошук файлів і Диспетчер завдань, переписані на Rust: нативно, компактно та швидко.</p>
 
 <p align="center">
-  <a href="https://github.com/HuhDept/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/HuhDept/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
-  <a href="https://github.com/HuhDept/WinRust/releases"><img src="https://img.shields.io/github/downloads/HuhDept/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
+  <a href="https://github.com/ImYoyoData/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/ImYoyoData/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
+  <a href="https://github.com/ImYoyoData/WinRust/releases"><img src="https://img.shields.io/github/downloads/ImYoyoData/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
   <a href="https://trendshift.io/repositories/364300?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-364300"><picture><source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/trendshift/repositories/364300/daily?language=Rust&amp;theme=dark"><img src="https://trendshift.io/api/badge/trendshift/repositories/364300/daily?language=Rust" alt="WinRust | Trendshift" width="127" height="28"></picture></a>
-  <a href="https://github.com/HuhDept/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HuhDept/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
+  <a href="https://github.com/ImYoyoData/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/ImYoyoData/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 <p align="center">
@@ -16,11 +16,11 @@
   <img src="https://img.shields.io/badge/made%20with-Rust-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/no-.NET%20%C2%B7%20Electron-6E5494?style=flat-square" alt="No .NET, no Electron">
   <img src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-555?style=flat-square" alt="License">
-  <a href="https://github.com/HuhDept/WinRust/stargazers"><img src="https://img.shields.io/github/stars/HuhDept/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
+  <a href="https://github.com/ImYoyoData/WinRust/stargazers"><img src="https://img.shields.io/github/stars/ImYoyoData/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/HuhDept/WinRust/releases/latest"><b>Завантажити WinRust.exe</b></a> ·
+  <a href="https://github.com/ImYoyoData/WinRust/releases/latest"><b>Завантажити WinRust.exe</b></a> ·
   <a href="#встановлення">Встановлення</a> ·
   <a href="#що-встановлюється">Що всередині</a> ·
   <a href="#бенчмарк">Бенчмарк</a> ·
@@ -36,7 +36,7 @@
 > [!WARNING]
 > **Спочатку прочитайте це.** WinRust вимикає пошук Windows, приховує панель завдань і може вимкнути Провідник як оболонку. Виконуваний файл не підписано, тому SmartScreen покаже попередження. Перед встановленням інсталятор намагається створити точку відновлення (Windows робить її лише за увімкненого захисту системи й не частіше одного разу на добу), тож спершу спробуйте на запасній машині або у віртуальній машині.
 >
-> Завантажуйте лише з [GitHub Releases](https://github.com/HuhDept/WinRust/releases); `winrust.com` — не наш сайт.
+> Завантажуйте лише з [GitHub Releases](https://github.com/ImYoyoData/WinRust/releases); `winrust.com` — не наш сайт.
 
 > [!IMPORTANT]
 > **Повідомлення щодо навчання ШІ.** Ми не дозволяємо Anthropic навчатися на WinRust або на будь-чому, що ми створюємо. Це стосується коду, документації, issues, pull requests і коментарів. Повну заяву читайте в [ANTHROPIC-AI-TRAINING-REFUSAL.md](ANTHROPIC-AI-TRAINING-REFUSAL.md).
@@ -92,7 +92,7 @@
 
 ## Встановлення
 
-1. Завантажте `WinRust.exe` з [останнього релізу](https://github.com/HuhDept/WinRust/releases/latest) (Windows 10/11, x64).
+1. Завантажте `WinRust.exe` з [останнього релізу](https://github.com/ImYoyoData/WinRust/releases/latest) (Windows 10/11, x64).
 2. Запустіть від імені адміністратора.
 3. Вікно встановлювача це маленький робочий стіл: кожне вікно на ньому і панель завдань це компонент. Клацніть потрібні й натисніть **Установити**. На системі без WinRust уже вибрано аналіз диска, перегляд фото та Параметри: вони нічого у Windows не замінюють і не видаляють. Клацніть встановлений компонент, щоб видалити його. Перш ніж щось у Windows замінити чи видалити, встановлювач покаже, що зміниться, і запитає. Компоненти встановлюються у правильному порядку; помилка або пропуск одного не зупиняє інші, а наприкінці кожне вікно показує свій результат.
 
@@ -310,18 +310,18 @@
 </p>
 <p align="center">Запитання, допомога, ідеї та ваші конфігурації: спілкуйтеся з іншими користувачами та розробником англійською й російською.</p>
 
-- **Знайшли помилку або хочете функцію?** [Створіть issue](https://github.com/HuhDept/WinRust/issues/new). Укажіть версію Windows і встановлені плагіни; якщо проблема в інсталяторі, додайте кінець `%ProgramData%\plugin-launcher\install.log`, а якщо в `rs-shell` — кінець `%LOCALAPPDATA%\rs-shell\log.txt`.
+- **Знайшли помилку або хочете функцію?** [Створіть issue](https://github.com/ImYoyoData/WinRust/issues/new). Укажіть версію Windows і встановлені плагіни; якщо проблема в інсталяторі, додайте кінець `%ProgramData%\plugin-launcher\install.log`, а якщо в `rs-shell` — кінець `%LOCALAPPDATA%\rs-shell\log.txt`.
 - **Pull requests вітаються.** Одне виправлення або одна функція на PR, зібрано та протестовано (`cargo test --workspace`).
 - **Переклади** зберігаються в коді: макроси `t!` / `tf!` у `common/`. Нова мова означає додавання її туди й у кожен текст.
 
 ## Історія зірок
 
 <p align="center">
-  <a href="https://star-history.com/#HuhDept/WinRust&amp;Date">
+  <a href="https://star-history.com/#ImYoyoData/WinRust&amp;Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HuhDept/WinRust&amp;type=Date&amp;theme=dark">
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=HuhDept/WinRust&amp;type=Date">
-      <img alt="Star history chart for HuhDept/WinRust" src="https://api.star-history.com/svg?repos=HuhDept/WinRust&amp;type=Date" width="100%">
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ImYoyoData/WinRust&amp;type=Date&amp;theme=dark">
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=ImYoyoData/WinRust&amp;type=Date">
+      <img alt="Star history chart for ImYoyoData/WinRust" src="https://api.star-history.com/svg?repos=ImYoyoData/WinRust&amp;type=Date" width="100%">
     </picture>
   </a>
 </p>
@@ -330,8 +330,8 @@
 
 <p align="center">Дякуємо всім, хто допомагає розвивати WinRust.</p>
 <p align="center">
-  <a href="https://github.com/HuhDept/WinRust/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=HuhDept/WinRust" alt="WinRust contributors">
+  <a href="https://github.com/ImYoyoData/WinRust/graphs/contributors">
+    <img src="https://contrib.rocks/image?repo=ImYoyoData/WinRust" alt="WinRust contributors">
   </a>
 </p>
 
@@ -386,5 +386,5 @@ plugin-launcher autoupdate               (одноразова перевірк�
 
 <p align="center">
   <img src="assets/logo.svg" alt="" width="42"><br>
-  <sub>Створено на Rust · <a href="https://discord.gg/5H4r7kBsxP">Discord</a> · <a href="https://github.com/HuhDept/WinRust/issues/new">Повідомити про помилку</a> · Поставте зірку репозиторію, якщо WinRust вам допомагає</sub>
+  <sub>Створено на Rust · <a href="https://discord.gg/5H4r7kBsxP">Discord</a> · <a href="https://github.com/ImYoyoData/WinRust/issues/new">Повідомити про помилку</a> · Поставте зірку репозиторію, якщо WinRust вам допомагає</sub>
 </p>

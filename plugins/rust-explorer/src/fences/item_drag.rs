@@ -15,8 +15,9 @@ pub(crate) unsafe fn update_marquee_move(h: HWND, i: usize, lp: LPARAM) -> bool 
     unsafe { GetClientRect(h, &mut rc) };
     if let Ok(mut fences) = FENCES.lock() {
         if let Some(f) = fences.get_mut(i) {
+            let scroll = f.scroll.get();
             let hits = match f.sheets.get(f.active) {
-                Some(sh) => marquee_hits(sh, rc.right, current.start, current.current),
+                Some(sh) => marquee_hits_scroll(sh, rc.right, current.start, current.current, scroll),
                 None => vec![],
             };
             let mut sel = f.sel.borrow_mut();
@@ -54,7 +55,7 @@ pub(crate) fn item_reorder_target(i: usize, client: POINT, screen: POINT) -> Opt
     let f = fences.get(i)?;
     let sh = f.sheets.get(f.active)?;
     if rc.right <= 0 || rc.bottom <= 0 { return None; }
-    let target = item_drop_index(sh, rc.right, client, sh.items.len())?;
+    let target = item_drop_index_scroll(sh, rc.right, client, sh.items.len(), f.scroll.get())?;
     let selected = f.sel.borrow();
     (!selected.items.is_empty() && !selected.items.contains(&target)).then_some(target)
 }

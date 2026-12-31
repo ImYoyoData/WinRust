@@ -2,7 +2,7 @@
 
 Task Manager uses the [layout tokens](../common/src/ui/tokens.rs), [theme and contrast](../common/src/ui/mod.rs)
 and [window frame](../common/src/ui/chrome.rs) in the common `ui` feature.
-The Settings and Shortcuts proposal [#4547](https://github.com/HuhDept/WinRust/pull/4547) adds
+The Settings and Shortcuts proposal [#4547](https://github.com/ImYoyoData/WinRust/pull/4547) adds
 the edit controls, text batching, DirectWrite measurement and other roles those apps use.
 
 ## Findings and changes

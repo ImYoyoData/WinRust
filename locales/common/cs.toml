@@ -28,7 +28,7 @@
 "common_lib.close" = "Zavřít"
 "common_lib.install_unsigned_build_commit" = "Nainstalovat nepodepsané sestavení Commit {short_sha}?"
 "common_lib.build_commit_run_sha_256_does_not_carry" = "Sestavení Commit {short_sha} (běh #{run_number}, SHA-256 {sha256_short}…) nemá podpis vydavatele Ed25519."
-"common_lib.only_huhdept_winrust_repository_main_bra" = "Ověřeny byly pouze repozitář HuhDept/WinRust, main, build.yml, commit a SHA-256 z GitHub Actions."
+"common_lib.only_huhdept_winrust_repository_main_bra" = "Ověřeny byly pouze repozitář ImYoyoData/WinRust, main, build.yml, commit a SHA-256 z GitHub Actions."
 "common_lib.this_confirmation_applies_only_to_this_b" = "Toto potvrzení platí pouze pro toto sestavení. Nainstalované součásti a nastavení zůstanou zachovány."
 "common_lib.install_anyway" = "Přesto nainstalovat"
 "common_lib.this_cpu_architecture_is_not_supported_f" = "Tato architektura CPU není pro vývojářská sestavení podporována."

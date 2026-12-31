@@ -23,6 +23,7 @@ pub(crate) fn merge_if_over(h: HWND, i: usize, origin: (i32, i32)) -> MergeAttem
     let mut target_hwnd = 0isize;
     let outcome = FENCES.lock().ok().map(|mut f| {
         if t >= f.len() || i >= f.len() || f[i].hwnd.get() == 0 || f[t].hwnd.get() == 0 { return MergeAttempt::NoTarget; }
+        if f[i].locked || f[t].locked { return MergeAttempt::NoTarget; }
         if !merge_all_sheets(&mut f, i, t) { return MergeAttempt::Full; }
         target_hwnd = f[t].hwnd.get();
         MergeAttempt::Merged

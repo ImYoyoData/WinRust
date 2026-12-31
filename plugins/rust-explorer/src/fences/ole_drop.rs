@@ -74,6 +74,8 @@ impl FenceDrop {
         Some((p, rc))
     }
 
+    fn locked(&self) -> bool { FENCES.lock().ok().and_then(|f| f.get(self.fence()).map(|f| f.locked)).unwrap_or(true) }
+
     /// A folder item under the pointer (with its cell rectangle), or a mirror sheet's mapped folder (anchored at
     /// the pointer). This wins over adding desktop names to the sheet.
     fn target_at(&self, pt: &POINTL) -> Option<(PathBuf, RECT, POINT)> {
@@ -81,8 +83,9 @@ impl FenceDrop {
         crate::ui::at_dpi_of(self.hwnd()?, || {
             let fences = FENCES.lock().ok()?;
             let f = fences.get(self.fence())?;
+            if f.locked { return None; }
             let sh = f.sheets.get(f.active)?;
-            let (folder, anchor) = folder_for_drop(sh, rc.right - rc.left, rc.bottom - rc.top, p, |p| p.is_dir())?;
+            let (folder, anchor) = folder_for_drop_scroll(sh, rc.right - rc.left, rc.bottom - rc.top, p, f.scroll.get(), |p| p.is_dir())?;
             Some((folder, anchor, p))
         })
     }
@@ -103,6 +106,7 @@ impl IDropTarget_Impl for FenceDrop_Impl {
     fn DragEnter(&self, o: windows::core::Ref<'_, IDataObject>, _k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> windows::core::Result<()> {
         let allowed = unsafe { (*e).0 };
         unsafe { *e = DROPEFFECT_NONE };
+        if self.locked() { return Ok(()); }
         if let Some(old) = drop_choice::close_all() { invalidate_fence(old); }
         let names = self.desktop_names(o.ok()?);
         *self.sheet_items.borrow_mut() = names;
@@ -114,6 +118,7 @@ impl IDropTarget_Impl for FenceDrop_Impl {
         Ok(())
     }
     fn DragOver(&self, _k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> windows::core::Result<()> {
+        if self.locked() { unsafe { *e = DROPEFFECT_NONE }; return Ok(()); }
         if let Some(menu) = drop_choice::state(self.fence()) {
             // Still over the fence (a menu row would be its own drop target): a sweep onto another folder
             // re-targets the floating menu at once. No effect until the pointer is on a menu row.
@@ -156,7 +161,7 @@ impl IDropTarget_Impl for FenceDrop_Impl {
         let names = self.desktop_names(o.ok()?);
         // Only accept a drop the source offered as COPY. The sheet is an organizational reference: no file is moved,
         // copied or deleted, and an allowed MOVE-only drag is refused rather than accepted under a false effect.
-        if names.is_empty() || allowed & DROPEFFECT_COPY.0 == 0 { self.sheet_items.borrow_mut().clear(); return Ok(()); }
+        if names.is_empty() || allowed & DROPEFFECT_COPY.0 == 0 || self.locked() { self.sheet_items.borrow_mut().clear(); return Ok(()); }
         let mut took = false;
         let hwnd = FENCES.lock().ok().and_then(|f| f.get(self.fence()).map(|f| f.hwnd.get()));
         if let Ok(mut f) = FENCES.lock() {
@@ -261,7 +266,9 @@ mod tests {
             unsafe { SetWindowLongPtrW(h, GWLP_USERDATA, i as isize) };
             let mut sheet = Sheet::new("");
             sheet.items = vec![format!("{i}.lnk")];
-            Fence { sheets: vec![sheet], active: 0, x: 0, y: 0, w: 9, h: 9, hwnd: std::cell::Cell::new(h as isize), sel: Default::default() }
+            let f = Fence::new(vec![sheet], 0, 0, 0, 9, 9);
+            f.hwnd.set(h as isize);
+            f
         }).collect();
         let second = FenceDrop { hwnd: hwnds[1] as isize, sheet_items: vec!["1.lnk".to_string(), "2.lnk".to_string()].into() };
         assert_eq!(second.pending_names(), ["2.lnk"]);

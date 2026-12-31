@@ -4,7 +4,7 @@
 // permissions: system
 //
 // ByteOn Stats is the WinRust mod of the ByteOn project.
-// Mod guide: https://github.com/HuhDept/WinRust/blob/main/mods/README.md
+// Mod guide: https://github.com/ImYoyoData/WinRust/blob/main/mods/README.md
 //
 // Settings (the mod store's gear button opens the settings file):
 //   warning_percent  high load mark "!" at or above this percent (default 85)

@@ -4,7 +4,7 @@
     fn fence_with(items: &[&str]) -> Fence {
         let mut s = Sheet::new("f");
         s.items = items.iter().map(|s| s.to_string()).collect();
-        Fence { sheets: vec![s], active: 0, x: 10, y: 20, w: 300, h: 260, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
+        Fence::new(vec![s], 0, 10, 20, 300, 260)
     }
 
     fn fence_titles(titles: &[&str]) -> Fence {
@@ -39,10 +39,14 @@
     #[test]
     fn only_a_tab_itself_is_a_drop_tab() {
         ui::set_dpi(96);
-        assert_eq!(tab_under(sc(TITLE_INSET), 2), Some(0));
-        assert_eq!(tab_under(sc(TITLE_INSET) + tab_width(0) + sc(TAB_GAP), 2), Some(1));
-        assert_eq!(tab_under(0, 2), None);
-        assert_eq!(tab_under(plus_left(2) + 1, 2), None);
+        let layout = title_layout(400, 2, 0);
+        assert_eq!(tab_at(&layout, layout.tabs[0].left + 1), Some(0));
+        assert_eq!(tab_at(&layout, layout.tabs[1].left + 1), Some(1));
+        assert_eq!(tab_at(&layout, 0), None);
+        let plus = control_rect(&layout, TitleControl::Plus);
+        assert_eq!(tab_at(&layout, plus.left + 1), None);
+        assert_eq!(control_at(&layout, POINT { x: plus.left + 2, y: plus.top + 2 }), Some(TitleControl::Plus));
+        assert_eq!(control_at(&layout, POINT { x: layout.tabs[0].left + 2, y: layout.tabs[0].top + 2 }), None);
     }
 
     #[test]
@@ -167,20 +171,21 @@
     #[test]
     fn drop_slots_use_tab_centres_and_tear_off_fences_stay_on_screen() {
         ui::set_dpi(96);
-        let centre = |k: usize| sc(TITLE_INSET) + k as i32 * (tab_width(k) + sc(TAB_GAP)) + tab_width(k) / 2;
-        assert_eq!(tab_insert_slot(0, 3), 0);
-        assert_eq!(tab_insert_slot(centre(0), 3), 0);
-        assert_eq!(tab_insert_slot(centre(0) + 1, 3), 1);
-        assert_eq!(tab_insert_slot(centre(1) - 1, 3), 1);
-        assert_eq!(tab_insert_slot(centre(2) + 1, 3), 3);
-        assert_eq!(tab_insert_slot(10_000, 3), 3);
+        let layout = title_layout(400, 3, 0);
+        let centre = |k: usize| layout.tabs[k].left + tab_width(k) / 2;
+        assert_eq!(insert_slot(&layout, 0), 0);
+        assert_eq!(insert_slot(&layout, centre(0)), 0);
+        assert_eq!(insert_slot(&layout, centre(0) + 1), 1);
+        assert_eq!(insert_slot(&layout, centre(1) - 1), 1);
+        assert_eq!(insert_slot(&layout, centre(2) + 1), 3);
+        assert_eq!(insert_slot(&layout, 10_000), 3);
         assert_eq!(reorder_index(0, 0), None);
         assert_eq!(reorder_index(0, 1), None);
         assert_eq!(reorder_index(0, 2), Some(1));
         assert_eq!(reorder_index(2, 0), Some(0));
         assert_eq!(reorder_index(2, 2), None);
         assert_eq!(reorder_index(2, 3), None);
-        assert!(tab_marker_x(0) < tab_marker_x(1) && tab_marker_x(1) < tab_marker_x(3));
+        assert!(marker_x(&layout, 0) < marker_x(&layout, 1) && marker_x(&layout, 1) < marker_x(&layout, 3));
         assert!(!drag_passed(4, -4, 4, 4));
         assert!(drag_passed(5, 0, 4, 4));
         assert!(drag_passed(0, -5, 4, 4));
@@ -218,20 +223,25 @@
     }
 
     #[test]
-    fn minimum_width_fits_every_tab_plus_and_a_trailing_drag_gap() {
+    fn minimum_width_is_bounded_and_many_tabs_scroll_instead_of_pushing_controls_out() {
         ui::set_dpi(96);
-        let (tab, gap) = (sc(64), sc(TAB_GAP));
-        let control_inset = sc(PLUS_W) + sc(PLUS_TRAILING_GAP) + sc(EDGE).max(6).max(sc(TITLE_INSET));
-        assert_eq!(min_fence_width(1), sc(TITLE_INSET) + tab + gap + control_inset);
-        assert_eq!(min_fence_width(5), sc(TITLE_INSET) + 5 * (tab + gap) + control_inset);
-        assert_eq!(min_fence_width(5) - min_fence_width(4), tab + gap);
-        // at the minimum width the "+" is followed by one whole "+"-width of blank, grabbable title bar before the grip
-        assert_eq!(PLUS_TRAILING_GAP, PLUS_W);
-        assert_eq!(plus_left(5) + sc(PLUS_W) + sc(PLUS_TRAILING_GAP), min_fence_width(5) - sc(EDGE));
-        assert!(plus_left(5) + sc(PLUS_W) < min_fence_width(5) - sc(EDGE));
+        let controls = 3 * sc(CTRL_W) + 2 * sc(TAB_GAP);
+        let expected = sc(TITLE_INSET) + tab_width(0) + sc(TAB_GAP) + sc(TAB_DRAG_GAP) + controls + sc(EDGE).max(6) + sc(TITLE_INSET);
+        assert_eq!(min_fence_width(1), expected);
+        assert_eq!(min_fence_width(5), expected, "extra tabs never widen the fence");
+        assert_eq!(min_fence_width(32), expected);
+        // every pinned control stays reachable even when 32 categories overflow the strip
+        let layout = title_layout(expected, 32, 0);
+        assert!(layout.max_scroll > 0, "many tabs overflow into the scrollable strip");
+        for c in [TitleControl::Fold, TitleControl::Lock, TitleControl::Plus] {
+            let r = control_rect(&layout, c);
+            assert!(r.left >= sc(TITLE_INSET), "{c:?} inside the title bar");
+            assert!(r.right <= expected - sc(EDGE).max(6), "{c:?} clear of the right resize grip");
+        }
+        assert_eq!(control_at(&layout, POINT { x: layout.controls[0].1.left + 1, y: layout.controls[0].1.top + 1 }), Some(TitleControl::Fold));
+        // the whole tab bar is one tab plus the controls: a many-category fence fits a narrow screen
         ui::set_dpi(192);
-        assert_eq!(plus_left(5), 672);
-        assert_eq!(min_fence_width(5), 772); // old 728 + one 22-DIP "+" width at 200%
+        assert_eq!(min_fence_width(32), 2 * expected);
     }
 
     #[test]
@@ -253,11 +263,15 @@
         s.scale = 125;
         let mut f = fence_with(&["微信.lnk", "报告.docx"]);
         f.x = 12; f.y = 34; f.w = 400; f.h = 300;
+        f.opacity = Some(40);
+        f.locked = true;
+        f.collapsed = true;
         f.sheets.push(s);
         let back = load_text(&save_text(&[f]));
         assert_eq!(back.len(), 1);
         let f = &back[0];
         assert_eq!((f.x, f.y, f.w, f.h), (12, 34, 400, 300));
+        assert_eq!((f.opacity, f.locked, f.collapsed), (Some(40), true, true));
         assert_eq!(f.sheets.len(), 2);
         assert_eq!(f.sheets[0].items, ["微信.lnk", "报告.docx"]);
         assert_eq!(f.sheets[0].scale, desktop::desktop_scale()); // a new sheet starts at the desktop's size
@@ -695,9 +709,9 @@
         let tail = POINT { x: x + cw / 2, y: y + ch / 2 };
         assert_eq!(item_at(tail, &sh, live, 9), Some(8), "the paint width resolves the tail icon to itself");
         assert_eq!(item_at(tail, &sh, stale, 9), Some(5), "a stale saved width opens another file: the double click must hit-test the live client width");
-        // sorting "healed" the drift through fit_min_width, snapping the fence to its 6-tab minimum: exactly 904 px at 192 DPI
-        assert_eq!(min_fence_width(6), 904);
-        assert!(stale < min_fence_width(6) && min_fence_width(6) < live, "the minimum sits between the stale and the live width, so the sort both healed the click and resized the fence");
+        // with many tabs the minimum width stays bounded: the fence never was forced wider than the screen
+        assert_eq!(min_fence_width(6), min_fence_width(1));
+        assert!(min_fence_width(6) < stale && stale < live);
     }
 
     #[test]
@@ -856,7 +870,17 @@
         assert_eq!(format_fence_opacity(None), "follow\n");
         assert_eq!(format_fence_opacity(Some(0)), "0\n");
         assert_eq!(format_fence_opacity(Some(250)), "100\n");
-        assert_eq!(FENCE_OPACITY_STEPS, [0, 25, 50, 75, 100]);
+        assert_eq!(FENCE_OPACITY_STEPS, [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+        assert_eq!(effective_fence_opacity_for_own(Some(40), None, 90), 40);
+        assert_eq!(effective_fence_opacity_for_own(Some(0), Some(100), 100), 0);
+        assert_eq!(effective_fence_opacity_for_own(None, Some(70), 10), 70);
+        assert_eq!(effective_fence_opacity_for_own(None, None, 70), 70);
+        for step in FENCE_OPACITY_STEPS {
+            let id = FENCE_OPACITY_BASE_ID + 1 + FENCE_OPACITY_STEPS.iter().position(|&v| v == step).unwrap();
+            assert_eq!(opacity_choice_for_id(id), Some(Some(step)));
+        }
+        assert_eq!(opacity_choice_for_id(FENCE_OPACITY_BASE_ID), Some(None));
+        assert_eq!(opacity_choice_for_id(FENCE_OPACITY_BASE_ID + 100), None);
         assert_eq!(fence_body_alpha(0), 0);
         assert_eq!(fence_body_alpha(50), 127);
         assert_eq!(fence_body_alpha(100), 255);
@@ -1020,4 +1044,110 @@
         let (inside, halo) = render((15, 15, 15), 0x0000_0000); // dark text on a dark wallpaper
         assert!(inside.0 < 40 && inside.1 < 40, "the dark glyph itself paints, got {inside:?}");
         assert!(halo.0 > 170 && halo.1 > 170 && halo.2 > 170, "its white halo reads on the dark wallpaper, got {halo:?}");
+    }
+    #[test]
+    fn scrolling_helpers_cover_wheel_keys_thumb_and_scrolled_hit_testing() {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_END, VK_HOME, VK_RETURN};
+        ui::set_dpi(96);
+        let mut sh = Sheet::new("long");
+        sh.view = View::List;
+        sh.items = (0..40).map(|k| format!("item{k}")).collect();
+        let w = 300;
+        let h = title_h() + sc(ROW) * 6 + PAD * 2;
+        let content = content_height(&sh, w);
+        let max = max_scroll(&sh, w, h);
+        assert!(max > 0);
+        let (n0, rest) = wheel_notches(0, 60);
+        assert_eq!((n0, rest), (0, 60), "part of a notch accumulates");
+        assert_eq!(wheel_notches(60, 60), (1, 0));
+        assert_eq!(scroll_after_wheel(0, 1, max), sc(60).min(max));
+        assert_eq!(scroll_after_wheel(max, 5, max), max);
+        assert_eq!(scroll_after_wheel(0, -1, max), 0);
+        assert_eq!(scroll_after_key(max, VK_HOME, max), Some(0));
+        assert_eq!(scroll_after_key(0, VK_END, max), Some(max));
+        assert!(scroll_after_key(0, VK_DOWN, max).unwrap() > 0);
+        assert_eq!(scroll_after_key(0, VK_RETURN, max), None);
+        let (p0, l0) = thumb_geometry(sc(100), sc(50), sc(200), 0).unwrap();
+        let (p1, l1) = thumb_geometry(sc(100), sc(50), sc(200), max).unwrap();
+        assert_eq!(l0, l1);
+        assert!(l0 >= sc(24));
+        assert_eq!(p0, 0);
+        assert_eq!(p1, sc(100) - l0);
+        assert!(thumb_geometry(sc(100), sc(100), sc(100), 0).is_none(), "no scrollbar when everything fits");
+        assert!(scrollbar_rects(w, h, content, 0).is_some());
+        let scroll = clamp_scroll(list_slot(10).0 - title_h() - sc(4), Some(&sh), w, h);
+        let (y10, _) = list_slot_scroll(10, scroll);
+        assert!(y10 >= title_h());
+        assert_eq!(item_at_scroll(POINT { x: PAD + sc(28), y: y10 + sc(ROW) / 2 }, &sh, w, 40, scroll), Some(10));
+        assert_eq!(item_at_scroll(POINT { x: PAD + sc(28), y: title_h() - 1 }, &sh, w, 40, scroll), None);
+        assert!(marquee_hits_scroll(&sh, w, POINT { x: PAD + 2, y: y10 + 2 }, POINT { x: PAD + sc(80), y: y10 + sc(ROW) - 2 }, scroll).contains(&10));
+        assert_eq!(item_drop_index_scroll(&sh, w, POINT { x: 100, y: y10 + 1 }, 40, scroll), Some(10));
+        sh.items.truncate(2);
+        assert_eq!(clamp_scroll(999, Some(&sh), w, h), 0, "scroll clamps when items disappear");
+    }
+
+    #[test]
+    fn tabs_scroll_to_keep_the_active_sheet_visible() {
+        ui::set_dpi(96);
+        let n = 8;
+        let w = min_fence_width(n);
+        let first = title_layout(w, n, 0);
+        assert!(first.max_scroll > 0, "8 tabs overflow a minimum-width fence");
+        assert!(first.tabs[n - 1].right > first.strip.right);
+        let scrolled = ensure_active_visible(w, n, n - 1, 0);
+        let last = title_layout(w, n, scrolled);
+        assert!(last.tabs[n - 1].left >= last.strip.left && last.tabs[n - 1].right <= last.strip.right, "last active tab scrolls into view");
+        let back = ensure_active_visible(w, n, 0, scrolled);
+        let shown = title_layout(w, n, back);
+        assert!(shown.tabs[0].left >= shown.strip.left && shown.tabs[0].right <= shown.strip.right);
+        assert_eq!(tab_at(&shown, shown.tabs[0].left + 2), Some(0));
+        let mid = last.tabs[3].left + tab_width(3) / 2;
+        let slot = insert_slot(&last, mid);
+        assert!(slot <= n);
+        for s in [0, last.max_scroll] {
+            let l = title_layout(w, n, s);
+            assert_eq!(control_at(&l, POINT { x: l.controls[2].1.left + 1, y: l.controls[2].1.top + 1 }), Some(TitleControl::Plus));
+        }
+    }
+
+    #[test]
+    fn fold_and_motion_helpers_ease_and_clamp() {
+        ui::set_dpi(96);
+        assert_eq!(fold_target(false, false), 1.0);
+        assert_eq!(fold_target(true, false), 0.0);
+        assert_eq!(fold_target(true, true), 1.0);
+        assert_eq!(step_toward(0.0, 1.0, 90.0, 180.0), 0.5);
+        assert_eq!(step_toward(0.5, 0.0, 180.0, 180.0), 0.0);
+        assert_eq!(step_toward(0.5, 1.0, 500.0, 180.0), 1.0);
+        assert_eq!(step_toward(0.5, 0.5, 16.0, 180.0), 0.5);
+        let stored = RECT { left: 100, top: 50, right: 500, bottom: 310 };
+        assert_eq!(fold_height(260, 1.0), 260);
+        assert_eq!(fold_height(260, 0.0), title_h());
+        assert_eq!(fold_height(260, 0.5), title_h() + (((260 - title_h()) as f32) * 0.5).round() as i32);
+        let collapsed = display_rect(stored, 0.0);
+        assert_eq!((collapsed.left, collapsed.top, collapsed.right, collapsed.bottom), (100, 50, 500, 50 + title_h()));
+        let open = display_rect(stored, 1.0);
+        assert_eq!((open.left, open.top, open.right, open.bottom), (100, 50, 500, 310));
+    }
+
+    #[test]
+    fn multi_monitor_placement_keeps_fences_inside_active_monitors() {
+        let th = 30;
+        let mons = [
+            (RECT { left: 0, top: 0, right: 1920, bottom: 1040 }, th),
+            (RECT { left: -1920, top: 0, right: 0, bottom: 1080 }, th),
+            (RECT { left: 1920, top: 0, right: 3840, bottom: 1040 }, th),
+        ];
+        assert_eq!(place_in_monitors(-1500, 100, 400, 300, &mons, true), (-1500, 100), "negative left-monitor coordinates stay valid");
+        assert_eq!(place_in_monitors(2000, 120, 400, 300, &mons, true), (2000, 120));
+        assert_eq!(place_in_monitors(3700, 100, 400, 300, &mons, true), (3440, 100), "clamped into the right monitor");
+        assert_eq!(place_in_monitors(2100, 900, 400, 300, &mons, true), (2100, 740), "whole fence clamped above the work-area bottom");
+        let two = [mons[0], mons[2]];
+        let (nx, ny) = place_in_monitors(-1500, 100, 400, 300, &two, true);
+        assert!(nx >= 0 && nx + 400 <= 1920 && ny >= 0 && ny + 300 <= 1040, "off-screen saved fence wraps into an active monitor");
+        assert_eq!(place_in_monitors(nx, ny, 400, 300, &two, true), (nx, ny), "placing again is stable");
+        let uneven = [(RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, th), (RECT { left: 1920, top: 0, right: 3200, bottom: 800 }, th)];
+        let (x, y) = place_in_monitors(2800, 900, 320, 260, &uneven, true);
+        assert!(x >= 1920 && x + 320 <= 3200 && y >= 0 && y + 260 <= 800, "clamped to the smaller right monitor: {x},{y}");
+        assert_eq!(place_in_monitors(10, 20, 400, 300, &[], true), (10, 20));
     }

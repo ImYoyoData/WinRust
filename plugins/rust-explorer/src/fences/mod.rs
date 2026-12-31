@@ -16,11 +16,7 @@ const EDGE: i32 = 6; // the resize grip along each edge, DIP
 const PAD: i32 = 8; // the gap around the items, DIP
 const ROW: i32 = 22; // a list row, DIP
 const TITLE_INSET: i32 = 6; // the gap before the first tab and after the last title control, DIP
-const TAB_GAP: i32 = 2; // the gap between title controls, DIP
-const PLUS_W: i32 = 22; // the "+" button width, DIP
-/// Extra blank title-bar width after the "+" at the minimum fence width, equal to one "+" button. It is not a
-/// control: it is grabbable move space so a fence packed with tabs can still be dragged without hitting a tab or "+".
-const PLUS_TRAILING_GAP: i32 = PLUS_W;
+const TAB_GAP: i32 = 2; // the gap between title controls and tabs, DIP
 const RENAME_PAD: i32 = 10; // horizontal text inset in the inline sheet-name box, DIP
 const RENAME_RADIUS: i32 = 8; // corner radius of the inline sheet-name box, DIP
 const MAX_SHEETS: usize = 32; // a sane cap per fence, like the pins'
@@ -85,9 +81,30 @@ impl Selection {
 pub(crate) struct Fence {
     sheets: Vec<Sheet>,
     active: usize,
-    x: i32, y: i32, w: i32, h: i32, // the place in virtual-screen coordinates
+    x: i32, y: i32, w: i32, h: i32, // the place in virtual-screen coordinates (always the expanded geometry)
     hwnd: std::cell::Cell<isize>,
+    dpi: std::cell::Cell<u32>, // monitor DPI of the window, to rescale when a drag crosses monitors
     sel: std::cell::RefCell<Selection>, // selected items of the active sheet, runtime only
+    opacity: Option<u8>, // this fence's background opacity; None = follow the default/bar
+    locked: bool, // lock position and layout: no move/resize/drag/drop
+    collapsed: bool, // folded to the title bar; hover expands temporarily
+    scroll: std::cell::Cell<i32>, // vertical item scroll of the active sheet
+    wheel_rest: std::cell::Cell<i32>, // accumulated partial wheel notches
+    tab_scroll: std::cell::Cell<i32>, // horizontal scroll of the title tab strip
+    anim: std::cell::RefCell<Anim>, // fold/slide/pulse animation state, runtime only
+}
+
+impl Fence {
+    pub(crate) fn new(sheets: Vec<Sheet>, active: usize, x: i32, y: i32, w: i32, h: i32) -> Fence {
+        Fence {
+            sheets, active, x, y, w, h,
+            hwnd: std::cell::Cell::new(0), dpi: std::cell::Cell::new(0),
+            sel: std::cell::RefCell::new(Selection::default()),
+            opacity: None, locked: false, collapsed: false,
+            scroll: std::cell::Cell::new(0), wheel_rest: std::cell::Cell::new(0),
+            tab_scroll: std::cell::Cell::new(0), anim: std::cell::RefCell::new(Anim::default()),
+        }
+    }
 }
 
 static FENCES: Mutex<Vec<Fence>> = Mutex::new(Vec::new());
@@ -190,6 +207,11 @@ mod selection;
 mod lifecycle;
 mod fence_opacity;
 mod layout;
+mod tabs;
+mod scroll;
+mod anim;
+mod decor;
+mod placement;
 mod snap;
 mod mirror;
 mod surface;
@@ -214,6 +236,11 @@ pub(crate) use selection::*;
 pub(crate) use lifecycle::*;
 pub(crate) use fence_opacity::*;
 pub(crate) use layout::*;
+pub(crate) use tabs::*;
+pub(crate) use scroll::*;
+pub(crate) use anim::*;
+pub(crate) use decor::*;
+pub(crate) use placement::*;
 pub(crate) use snap::*;
 pub(crate) use mirror::*;
 pub(crate) use surface::*;

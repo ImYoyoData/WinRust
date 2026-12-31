@@ -5,10 +5,10 @@
 <p align="center"><b>Seu Windows, sem o excesso.</b><br>Barra de tarefas, Explorador de Arquivos, pesquisa de arquivos e Gerenciador de Tarefas reescritos em Rust: nativos, leves e rápidos.</p>
 
 <p align="center">
-  <a href="https://github.com/HuhDept/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/HuhDept/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
-  <a href="https://github.com/HuhDept/WinRust/releases"><img src="https://img.shields.io/github/downloads/HuhDept/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
+  <a href="https://github.com/ImYoyoData/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/ImYoyoData/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
+  <a href="https://github.com/ImYoyoData/WinRust/releases"><img src="https://img.shields.io/github/downloads/ImYoyoData/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
   <a href="https://trendshift.io/repositories/364300?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-364300"><picture><source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/trendshift/repositories/364300/daily?language=Rust&amp;theme=dark"><img src="https://trendshift.io/api/badge/trendshift/repositories/364300/daily?language=Rust" alt="WinRust | Trendshift" width="127" height="28"></picture></a>
-  <a href="https://github.com/HuhDept/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HuhDept/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
+  <a href="https://github.com/ImYoyoData/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/ImYoyoData/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 <p align="center">
@@ -16,11 +16,11 @@
   <img src="https://img.shields.io/badge/made%20with-Rust-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/no-.NET%20%C2%B7%20Electron-6E5494?style=flat-square" alt="No .NET, no Electron">
   <img src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-555?style=flat-square" alt="License">
-  <a href="https://github.com/HuhDept/WinRust/stargazers"><img src="https://img.shields.io/github/stars/HuhDept/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
+  <a href="https://github.com/ImYoyoData/WinRust/stargazers"><img src="https://img.shields.io/github/stars/ImYoyoData/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/HuhDept/WinRust/releases/latest"><b>Baixar WinRust.exe</b></a> ·
+  <a href="https://github.com/ImYoyoData/WinRust/releases/latest"><b>Baixar WinRust.exe</b></a> ·
   <a href="#instalação">Instalação</a> ·
   <a href="#o-que-é-instalado">O que é instalado</a> ·
   <a href="#benchmark">Benchmark</a> ·
@@ -36,7 +36,7 @@
 > [!WARNING]
 > **Leia isto primeiro.** O WinRust desativa a Pesquisa do Windows, oculta a barra de tarefas e pode desativar o Explorer como shell. O exe não tem assinatura de código, então o SmartScreen vai avisar. O instalador tenta criar antes um ponto de restauração (o Windows só o cria com a Proteção do Sistema ativada, no máximo um a cada 24 horas), então teste primeiro em uma máquina reserva ou em uma VM.
 >
-> Baixe somente pelo [GitHub Releases](https://github.com/HuhDept/WinRust/releases); `winrust.com` não é nosso.
+> Baixe somente pelo [GitHub Releases](https://github.com/ImYoyoData/WinRust/releases); `winrust.com` não é nosso.
 
 <details>
 <summary><b>Índice</b></summary>
@@ -89,7 +89,7 @@
 
 ## Instalação
 
-1. Baixe o `WinRust.exe` da [última versão](https://github.com/HuhDept/WinRust/releases/latest) (Windows 10/11, x64).
+1. Baixe o `WinRust.exe` da [última versão](https://github.com/ImYoyoData/WinRust/releases/latest) (Windows 10/11, x64).
 2. Execute-o como administrador.
 3. A janela é uma pequena área de trabalho: cada janela nela, e a barra de tarefas, é um componente. Clique nos que quiser e em **Instalar**. Em um sistema sem o WinRust, a análise de disco, o visualizador de fotos e as Configurações já vêm escolhidos: não substituem nem removem nada no Windows. Clique em um componente instalado para removê-lo. Antes de substituir ou remover algo no Windows, o instalador diz o que vai mudar e pergunta. Eles são instalados na ordem certa; um que falhe ou seja ignorado não impede os outros, e no fim cada janela mostra o seu resultado.
 
@@ -362,16 +362,16 @@ O que mudou: a barra segue os eventos das janelas em vez de listar todas as jane
 </p>
 <p align="center">Dúvidas, ajuda, ideias e o seu setup: converse com outros usuários e com o desenvolvedor, em inglês e russo.</p>
 
-- **Encontrou um bug ou quer uma funcionalidade?** [Abra uma issue](https://github.com/HuhDept/WinRust/issues/new). Informe sua versão do Windows e quais plugins estão instalados; se o instalador estiver envolvido, anexe o final de `%ProgramData%\plugin-launcher\install.log`, e se o `rs-shell` estiver envolvido, o final de `%LOCALAPPDATA%\rs-shell\log.txt`. Inglês ou russo são aceitos.
+- **Encontrou um bug ou quer uma funcionalidade?** [Abra uma issue](https://github.com/ImYoyoData/WinRust/issues/new). Informe sua versão do Windows e quais plugins estão instalados; se o instalador estiver envolvido, anexe o final de `%ProgramData%\plugin-launcher\install.log`, e se o `rs-shell` estiver envolvido, o final de `%LOCALAPPDATA%\rs-shell\log.txt`. Inglês ou russo são aceitos.
 
 ## Histórico de estrelas
 
 <p align="center">
-  <a href="https://star-history.com/#HuhDept/WinRust&amp;Date">
+  <a href="https://star-history.com/#ImYoyoData/WinRust&amp;Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HuhDept/WinRust&amp;type=Date&amp;theme=dark">
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=HuhDept/WinRust&amp;type=Date">
-      <img alt="Gráfico do histórico de estrelas de HuhDept/WinRust" src="https://api.star-history.com/svg?repos=HuhDept/WinRust&amp;type=Date" width="100%">
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ImYoyoData/WinRust&amp;type=Date&amp;theme=dark">
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=ImYoyoData/WinRust&amp;type=Date">
+      <img alt="Gráfico do histórico de estrelas de ImYoyoData/WinRust" src="https://api.star-history.com/svg?repos=ImYoyoData/WinRust&amp;type=Date" width="100%">
     </picture>
   </a>
 </p>
@@ -380,8 +380,8 @@ O que mudou: a barra segue os eventos das janelas em vez de listar todas as jane
 
 <p align="center">Obrigado a todos que ajudam a construir o WinRust.</p>
 <p align="center">
-  <a href="https://github.com/HuhDept/WinRust/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=HuhDept/WinRust" alt="Contribuidores do WinRust">
+  <a href="https://github.com/ImYoyoData/WinRust/graphs/contributors">
+    <img src="https://contrib.rocks/image?repo=ImYoyoData/WinRust" alt="Contribuidores do WinRust">
   </a>
 </p>
 
@@ -512,5 +512,5 @@ Licenciado sob [MIT](LICENSE-MIT) ou [Apache-2.0](LICENSE-APACHE), à sua escolh
 
 <p align="center">
   <img src="assets/logo.svg" alt="" width="42"><br>
-  <sub>Feito com Rust · <a href="https://discord.gg/5H4r7kBsxP">Discord</a> · <a href="https://github.com/HuhDept/WinRust/issues/new">Relatar um bug</a> · Dê uma estrela se o WinRust ajudar</sub>
+  <sub>Feito com Rust · <a href="https://discord.gg/5H4r7kBsxP">Discord</a> · <a href="https://github.com/ImYoyoData/WinRust/issues/new">Relatar um bug</a> · Dê uma estrela se o WinRust ajudar</sub>
 </p>

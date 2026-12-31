@@ -10,6 +10,8 @@ pub(crate) const M_ICONS: usize = 5;
 pub(crate) const M_LIST: usize = 6;
 pub(crate) const M_DELETE: usize = 11;
 pub(crate) const M_RENAME: usize = 22;
+pub(crate) const M_LOCK: usize = 23;
+pub(crate) const M_COLLAPSE: usize = 24;
 pub(crate) const M_SORT_NAME: usize = 30;
 pub(crate) const M_SORT_DATE: usize = 31;
 pub(crate) const M_SORT_SIZE: usize = 32;
@@ -71,7 +73,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     unsafe {
     clear_selections(); // any click on the fence's chrome/background cancels item highlights
     let m = CreatePopupMenu();
-    let (sheets, is_mirror) = FENCES.lock().map(|f| f.get(i).map(|f| (f.sheets.len(), f.sheets.get(f.active).is_some_and(|s| s.dir().is_some()))).unwrap_or((0, false))).unwrap_or((0, false));
+    let (sheets, is_mirror, locked, collapsed, own_opacity) = FENCES.lock().map(|f| f.get(i).map(|f| (f.sheets.len(), f.sheets.get(f.active).is_some_and(|s| s.dir().is_some()), f.locked, f.collapsed, f.opacity)).unwrap_or((0, false, false, false, None))).unwrap_or((0, false, false, false, None));
     menu::item(m, M_SHEET, "\u{E710}", t!("Создать вкладку", "New sheet", ja: "シートを新規作成", pt: "Nova folha", zh: "新建 sheet", es: "Nueva hoja", de: "Neues Blatt", fr: "Nouvelle feuille", tr: "Yeni sayfa", tw: "新增頁面", ko: "새 시트", pl: "Nowy arkusz"), false);
     menu::item(m, M_RENAME, "\u{E8AC}", t!("Переименовать вкладку…", "Rename this sheet…", ja: "このシートの名前を変更…", pt: "Renomear esta folha…", zh: "重命名这个 sheet…", es: "Renombrar esta hoja…", de: "Dieses Blatt umbenennen …", fr: "Renommer cette feuille…", tr: "Bu sayfayı yeniden adlandır…", tw: "重新命名此頁面…", ko: "이 시트 이름 바꾸기…", pl: "Zmień nazwę tego arkusza…"), false);
     // The last sheet cannot be deleted on its own: with one sheet the only way out is dissolving the whole fence.
@@ -102,42 +104,38 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     menu::item(sort, M_SORT_DATE, "\u{E787}", t!("Упорядочить значки по дате", "Sort icons by date", ja: "日付順にアイコンを並べ替え", pt: "Classificar ícones por data", zh: "按日期排列图标", es: "Ordenar íconos por fecha", de: "Symbole nach Datum sortieren", fr: "Trier les icônes par date", tr: "Simgeleri tarihe göre sırala", tw: "依日期排列圖示", pl: "Sortuj ikony według daty"), false);
     menu::item(sort, M_SORT_SIZE, "\u{E9D9}", t!("Упорядочить значки по размеру", "Sort icons by size", ja: "サイズ順にアイコンを並べ替え", pt: "Classificar ícones por tamanho", zh: "按大小排列图标", es: "Ordenar íconos por tamaño", de: "Symbole nach Größe sortieren", fr: "Trier les icônes par taille", tr: "Simgeleri boyuta göre sırala", tw: "依大小排列圖示", pl: "Sortuj ikony według rozmiaru"), false);
     menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", pl: "Sortuj według"), sort);
-    // the background opacity: one global choice for every fence, in its own file; by default it follows the bar
+    menu::sep(m);
+    menu::item(m, M_COLLAPSE, "\u{E70D}", t!("Сворачивать (разворачивать при наведении)", "Collapse (expand on hover)", ja: "折りたたむ（ホバーで展開）", pt: "Recolher (expandir ao passar o mouse)", zh: "折叠（悬停展开）", es: "Contraer (expandir al pasar)", de: "Einklappen (beim Überfahren aufklappen)", fr: "Réduire (déplier au survol)", tr: "Daralt (üzerine gelince aç)", tw: "收合（滑過展開）", ko: "접기(가져가면 펼침)", pl: "Zwiń (rozwiń po najechaniu)"), collapsed);
+    menu::item(m, M_LOCK, "\u{E72E}", t!("Закрепить положение", "Lock position", ja: "位置を固定", pt: "Fixar posição", zh: "锁定位置", es: "Bloquear posición", de: "Position sperren", fr: "Verrouiller la position", tr: "Konumu kilitle", tw: "鎖定位置", ko: "위치 고정", pl: "Zablokuj pozycję"), locked);
+    // the background opacity of this fence (its own choice, or the default/bar while None)
     let opacity = CreatePopupMenu();
-    let cur_opacity = fence_opacity_setting();
-    for (mid, setting) in FENCE_OPACITY_MENU {
+    for (idx, setting) in std::iter::once(None).chain(FENCE_OPACITY_STEPS.iter().copied().map(Some)).enumerate() {
+        let mid = FENCE_OPACITY_BASE_ID + idx;
         let label = match setting {
             None => t!("Как у панели задач", "Follow taskbar", ar: "مثل شريط المهام", ja: "タスクバーに合わせる", pt: "Seguir a barra de tarefas", zh: "跟随任务栏", cs: "Podle panelu úloh", tw: "跟隨工作列", ko: "작업 표시줄 따름", tr: "Görev çubuğunu izle", fr: "Suivre la barre des tâches", de: "Taskleiste folgen", es: "Seguir la barra de tareas", uk: "Як у панелі завдань", pl: "Śledź pasek zadań").to_string(),
             Some(p) => format!("{p} %"),
         };
-        menu::item(opacity, mid, "", &label, cur_opacity == setting);
+        menu::item(opacity, mid, "", &label, own_opacity == setting);
     }
     menu::submenu(m, "", t!("Непрозрачность фона", "Background opacity", ar: "عتامة الخلفية", ja: "背景の不透明度", pt: "Opacidade do fundo", zh: "背景不透明度", cs: "Krytí pozadí", tw: "背景不透明度", ko: "배경 불투명도", tr: "Arka plan opaklığı", fr: "Opacité du fond", de: "Deckkraft des Hintergrunds", es: "Opacidad del fondo", uk: "Непрозорість тла", pl: "Krycie tła"), opacity);
     menu::sep(m);
     let dissolve = t!("Расформировать группу", "Dissolve fence", ja: "フェンスを解散", pt: "Dissolver cerca", zh: "解散格子", es: "Disolver valla", de: "Fence auflösen", fr: "Dissoudre la fence", tr: "Çiti dağıt", tw: "解散收納格", ko: "펜스 해산", pl: "Rozwiąż zagrodę");
     menu::item(m, M_DELETE, "\u{E74D}", dissolve, false);
     let id = menu::track_at(h, m, Some(at)) as usize;
-    // the background opacity is one global choice for every fence (its own file, see fence_opacity): a saved
-    // choice repaints them all at once, and a failed save leaves the old choice in force, noted in the trace
-    if let Some((_, setting)) = FENCE_OPACITY_MENU.iter().find(|(mid, _)| *mid == id) {
-        let setting = *setting;
-        match set_fence_opacity(setting) {
-            // refresh_look takes the desktop window (its load-retry branch shows fences owned by it); the fence's owner is the desktop
-            Ok(()) => { let owner = GetWindow(h, GW_OWNER); refresh_look(if owner.is_null() { h } else { owner }); }
-            Err(e) => trace(&format!("fence background opacity save failed: {e}")),
-        }
-        return;
-    }
     let mut changed = false;
     let mut want_delete = false;
     let mut want_map = false;
     let mut want_rename = false;
+    let mut opacity_changed = false;
+    let mut collapse_changed = false;
     // the lock never spans a dialog: the modal folder box pumps messages, and paint would re-enter the lock
     if let Ok(mut f) = FENCES.lock() {
         if let Some(f) = f.get_mut(i) {
-            match id {
-                M_SHEET if f.sheets.len() < MAX_SHEETS => { let n = f.sheets.len() + 1; f.sheets.push(Sheet::new(&default_sheet_title(n))); f.active = f.sheets.len() - 1; f.sel.borrow_mut().clear(); changed = true; }
-                M_DELSHEET if f.sheets.len() > 1 => { f.sheets.remove(f.active); f.active = f.active.saturating_sub(1); f.sel.borrow_mut().clear(); changed = true; }
+            if let Some(setting) = opacity_choice_for_id(id) {
+                if f.opacity != setting { f.opacity = setting; opacity_changed = true; changed = true; }
+            } else { match id {
+                M_SHEET if f.sheets.len() < MAX_SHEETS => { let n = f.sheets.len() + 1; f.sheets.push(Sheet::new(&default_sheet_title(n))); f.active = f.sheets.len() - 1; f.sel.borrow_mut().clear(); f.scroll.set(0); changed = true; }
+                M_DELSHEET if f.sheets.len() > 1 => { f.sheets.remove(f.active); f.active = f.active.saturating_sub(1); f.sel.borrow_mut().clear(); f.scroll.set(0); changed = true; }
                 M_MAP => want_map = true,
                 M_UNMAP => {
                     let position = f.active + 1;
@@ -147,6 +145,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
                             s.items.clear();
                             s.title = default_sheet_title(position); // freshly initialized blank storage sheet name
                             f.sel.borrow_mut().clear();
+                            f.scroll.set(0);
                             changed = true;
                         }
                     }
@@ -159,10 +158,20 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
                     }
                 }
                 id if SIZES.iter().any(|(sid, _)| *sid == id) => { if let Some((_, preset)) = SIZES.iter().find(|(sid, _)| *sid == id) { if let Some(s) = f.sheets.get_mut(f.active) { s.scale = *preset; changed = true; } } }
+                M_LOCK => { f.locked = !f.locked; changed = true; }
+                M_COLLAPSE => {
+                    f.collapsed = !f.collapsed;
+                    let mut a = f.anim.borrow_mut();
+                    a.hover_expand = false;
+                    a.hover_armed = false;
+                    a.last_ms = ui::now();
+                    collapse_changed = true;
+                    changed = true;
+                }
                 M_DELETE => want_delete = true,
                 M_RENAME => want_rename = true,
                 _ => {}
-            }
+            } }
         }
     }
     if want_map {
@@ -178,6 +187,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
                         s.items = names;
                         if let Some(title) = title { s.title = title; }
                         f.sel.borrow_mut().clear();
+                        f.scroll.set(0);
                         changed = true;
                     }
                 }
@@ -190,6 +200,8 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
         return;
     }
     if want_delete { delete(h, i); save(); return; } // delete() re-indexes the rest and tells the desktop
+    if opacity_changed { apply_opacity(h, i); }
+    if collapse_changed { ensure_timer(h); }
     if changed { fit_min_width(h, i); save(); InvalidateRect(h, ptr::null(), 0); reload_desktop(h); }
     // track_at destroyed the menu already
     }

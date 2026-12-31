@@ -186,9 +186,12 @@ pub(crate) unsafe fn update_at(key: isize, m: [i32; 4], p: f32, active: bool) {
         words.push((format!("{pct}%"), if pct <= 20 && !ac { rgb(255, 105, 97) } else { quiet }));
     }
     let mut hs = std::collections::hash_map::DefaultHasher::new();
-    (apps.iter().map(|(i, f)| (*i as isize, *f)).collect::<Vec<_>>(), &words, SCALE.get().to_bits(), p_.accent, p_.text).hash(&mut hs);
+    (apps.iter().map(|(i, f, a)| (*i as isize, *f, *a)).collect::<Vec<_>>(), &words, SCALE.get().to_bits(), p_.accent, p_.text).hash(&mut hs);
     (g.liquid, g.tint, g.clarity, g.round, winrust_common::style::mac_light()).hash(&mut hs);
     let still = hs.finish();
+    // The blink phase changes the picture without changing the glass: keep it out of `still`, so a blink never
+    // triggers a new screen look, but `sig` changes and the notch is redrawn on each half of the blink.
+    (flash_phase(), attention_mode() == attention::Mode::Blink).hash(&mut hs);
     if !second::hides().clock {
         time.hash(&mut hs); // a dock without a clock leaves a notch without the time
         words.push((time, p_.text));

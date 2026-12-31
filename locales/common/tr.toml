@@ -43,7 +43,7 @@
 "common_lib.close" = "Kapat"
 "common_lib.install_unsigned_build_commit" = "İmzasız derleme Commit {short_sha} yüklensin mi?"
 "common_lib.build_commit_run_sha_256_does_not_carry" = "Commit {short_sha} derlemesi (çalıştırma #{run_number}, SHA-256 {sha256_short}…) yayıncı Ed25519 imzasına sahip değil."
-"common_lib.only_huhdept_winrust_repository_main_bra" = "Yalnızca HuhDept/WinRust deposu, main, build.yml, commit ve GitHub Actions SHA-256 bütünlüğü doğrulandı."
+"common_lib.only_huhdept_winrust_repository_main_bra" = "Yalnızca ImYoyoData/WinRust deposu, main, build.yml, commit ve GitHub Actions SHA-256 bütünlüğü doğrulandı."
 "common_lib.this_confirmation_applies_only_to_this_b" = "Bu onay yalnızca bu derleme için geçerlidir. Kurulu bileşenler ve ayarlar korunur."
 "common_lib.install_anyway" = "Yine de yükle"
 "common_lib.this_cpu_architecture_is_not_supported_f" = "Bu CPU mimarisi geliştirici derlemeleri için desteklenmiyor."

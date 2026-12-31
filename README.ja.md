@@ -5,10 +5,10 @@
 <p align="center"><b>Windows を、もっと速く、もっと軽く。</b><br>タスク バー、エクスプローラー、ファイル検索、タスク マネージャーを Rust で再構築。ネイティブで小さく、速い。</p>
 
 <p align="center">
-  <a href="https://github.com/HuhDept/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/HuhDept/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
-  <a href="https://github.com/HuhDept/WinRust/releases"><img src="https://img.shields.io/github/downloads/HuhDept/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
+  <a href="https://github.com/ImYoyoData/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/ImYoyoData/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
+  <a href="https://github.com/ImYoyoData/WinRust/releases"><img src="https://img.shields.io/github/downloads/ImYoyoData/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
   <a href="https://trendshift.io/repositories/364300?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-364300"><picture><source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/trendshift/repositories/364300/daily?language=Rust&amp;theme=dark"><img src="https://trendshift.io/api/badge/trendshift/repositories/364300/daily?language=Rust" alt="WinRust | Trendshift" width="127" height="28"></picture></a>
-  <a href="https://github.com/HuhDept/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HuhDept/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
+  <a href="https://github.com/ImYoyoData/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/ImYoyoData/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 <p align="center">
@@ -16,11 +16,11 @@
   <img src="https://img.shields.io/badge/made%20with-Rust-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/no-.NET%20%C2%B7%20Electron-6E5494?style=flat-square" alt="No .NET, no Electron">
   <img src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-555?style=flat-square" alt="License">
-  <a href="https://github.com/HuhDept/WinRust/stargazers"><img src="https://img.shields.io/github/stars/HuhDept/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
+  <a href="https://github.com/ImYoyoData/WinRust/stargazers"><img src="https://img.shields.io/github/stars/ImYoyoData/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/HuhDept/WinRust/releases/latest"><b>WinRust.exe をダウンロード</b></a> ·
+  <a href="https://github.com/ImYoyoData/WinRust/releases/latest"><b>WinRust.exe をダウンロード</b></a> ·
   <a href="#インストール">インストール</a> ·
   <a href="#インストールされるもの">インストール内容</a> ·
   <a href="#ベンチマーク">ベンチマーク</a> ·
@@ -36,7 +36,7 @@
 > [!WARNING]
 > **最初にお読みください。** WinRust は Windows 検索を無効にし、タスクバーを隠し、シェルとしてのエクスプローラーを無効にすることもできます。exe にはコード署名がないため、SmartScreen が警告を表示します。インストーラーは先に復元ポイントの作成を試みます (システムの保護が有効な場合のみ、24 時間に 1 回まで)。まず予備のマシンか VM で試してください。
 >
-> ダウンロードは [GitHub Releases](https://github.com/HuhDept/WinRust/releases) からのみ。`winrust.com` は当プロジェクトとは無関係です。
+> ダウンロードは [GitHub Releases](https://github.com/ImYoyoData/WinRust/releases) からのみ。`winrust.com` は当プロジェクトとは無関係です。
 
 <details>
 <summary><b>目次</b></summary>
@@ -89,7 +89,7 @@
 
 ## インストール
 
-1. [最新リリース](https://github.com/HuhDept/WinRust/releases/latest)から `WinRust.exe` をダウンロードします (Windows 10/11、x64)。
+1. [最新リリース](https://github.com/ImYoyoData/WinRust/releases/latest)から `WinRust.exe` をダウンロードします (Windows 10/11、x64)。
 2. 管理者として実行します。
 3. ウィンドウは小さなデスクトップになっていて、その上の各ウィンドウとタスクバーがそれぞれコンポーネントです。欲しいものをクリックして **インストール** を押します。WinRust が入っていないシステムでは、ディスク分析、フォト ビューアー、設定が最初から選ばれています。これらは Windows のものを何も置き換えず削除もしません。インストール済みのものをクリックすると削除の対象になります。Windows の何かを置き換えたり削除したりする前に、何が変わるかを表示して確認します。正しい順序でインストールされ、失敗またはスキップされたものがあっても他は止まらず、最後に各ウィンドウに結果が表示されます。
 
@@ -364,16 +364,16 @@ WinRust のデスクトップの空白部分を右クリックして **アイコ
 </p>
 <p align="center">質問、サポート、アイデア、あなたのセットアップ: Discord で他のユーザーや開発者と英語・ロシア語で話せます。</p>
 
-- **バグの報告や機能のリクエストは？** [Issue を作成してください](https://github.com/HuhDept/WinRust/issues/new)。Windows のバージョンとインストール済みのプラグインを記載し、インストーラーが関係する場合は `%ProgramData%\plugin-launcher\install.log` の末尾を、`rs-shell` が関係する場合は `%LOCALAPPDATA%\rs-shell\log.txt` の末尾を添付してください。英語またはロシア語で記述できます。
+- **バグの報告や機能のリクエストは？** [Issue を作成してください](https://github.com/ImYoyoData/WinRust/issues/new)。Windows のバージョンとインストール済みのプラグインを記載し、インストーラーが関係する場合は `%ProgramData%\plugin-launcher\install.log` の末尾を、`rs-shell` が関係する場合は `%LOCALAPPDATA%\rs-shell\log.txt` の末尾を添付してください。英語またはロシア語で記述できます。
 
 ## スター履歴
 
 <p align="center">
-  <a href="https://star-history.com/#HuhDept/WinRust&amp;Date">
+  <a href="https://star-history.com/#ImYoyoData/WinRust&amp;Date">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HuhDept/WinRust&amp;type=Date&amp;theme=dark">
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=HuhDept/WinRust&amp;type=Date">
-      <img alt="HuhDept/WinRust のスター履歴グラフ" src="https://api.star-history.com/svg?repos=HuhDept/WinRust&amp;type=Date" width="100%">
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ImYoyoData/WinRust&amp;type=Date&amp;theme=dark">
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=ImYoyoData/WinRust&amp;type=Date">
+      <img alt="ImYoyoData/WinRust のスター履歴グラフ" src="https://api.star-history.com/svg?repos=ImYoyoData/WinRust&amp;type=Date" width="100%">
     </picture>
   </a>
 </p>
@@ -382,8 +382,8 @@ WinRust のデスクトップの空白部分を右クリックして **アイコ
 
 <p align="center">WinRust づくりを支えてくれるすべての方に感謝します。</p>
 <p align="center">
-  <a href="https://github.com/HuhDept/WinRust/graphs/contributors">
-    <img src="https://contrib.rocks/image?repo=HuhDept/WinRust" alt="WinRust のコントリビューター">
+  <a href="https://github.com/ImYoyoData/WinRust/graphs/contributors">
+    <img src="https://contrib.rocks/image?repo=ImYoyoData/WinRust" alt="WinRust のコントリビューター">
   </a>
 </p>
 
@@ -514,5 +514,5 @@ Windows エクスプローラーのデスクトップを必要とする壁紙エ
 
 <p align="center">
   <img src="assets/logo.svg" alt="" width="42"><br>
-  <sub>Rust 製 · <a href="https://discord.gg/5H4r7kBsxP">Discord</a> · <a href="https://github.com/HuhDept/WinRust/issues/new">バグを報告</a> · WinRust が役に立ったらスターを</sub>
+  <sub>Rust 製 · <a href="https://discord.gg/5H4r7kBsxP">Discord</a> · <a href="https://github.com/ImYoyoData/WinRust/issues/new">バグを報告</a> · WinRust が役に立ったらスターを</sub>
 </p>

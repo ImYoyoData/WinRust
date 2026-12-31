@@ -108,10 +108,7 @@ pub(crate) fn preview_import(text: &str, desktop: &[String]) -> Result<Preview, 
         }
         tabs += sheets.len();
         let w = imp.w.max(min_fence_width(sheets.len()));
-        fences.push(Fence {
-            sheets, active: 0, x: imp.x, y: imp.y, w, h: imp.h.max(sc(80)),
-            hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()),
-        });
+        fences.push(Fence::new(sheets, 0, imp.x, imp.y, w, imp.h.max(sc(80))));
     }
     Ok(Preview { fences, unmatched, tabs, items, matched })
 }

@@ -252,6 +252,7 @@ fn main() {
                     continue;
                 }
             }
+            if matches!(msg.message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL) && fences::handle_wheel_message(&msg) { continue; }
             if matches!(msg.message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL) && folder_wheel(&msg) { continue; }
             if msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN {
                 let mods = winrust_common::shortcuts::current_mods();

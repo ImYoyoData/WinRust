@@ -5,9 +5,10 @@ pub(super) fn foot_cover(dx: f32, dy: f32, foot: f32) -> f32 {
     ((dx * dx + dy * dy).sqrt() - foot + 0.5).clamp(0.0, 1.0)
 }
 
-/// The apps that run, in the dock's order: their icon and whether the window in front is theirs. For another monitor's
-/// dock BTNS holds that dock's buttons (`second::notch`), a pin whose app runs on another monitor only among them.
-pub(super) unsafe fn running() -> Vec<(HICON, bool)> {
+/// The apps that run, in the dock's order: their icon, whether the window in front is theirs, and whether they ask for
+/// attention. For another monitor's dock BTNS holds that dock's buttons (`second::notch`), a pin whose app runs on
+/// another monitor only among them.
+pub(super) unsafe fn running() -> Vec<(HICON, bool, bool)> {
     let fg = GetForegroundWindow();
     let here = |b: &Btn| if second::lent() { opt(Opt::OwnMonitor) == 0 || b.mon != 0 } else { b.mon == 0 };
     BTNS.with_borrow(|b| {
@@ -20,14 +21,16 @@ pub(super) unsafe fn running() -> Vec<(HICON, bool)> {
                     None => b.icon,
                 };
                 let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
-                (second::icon_for(b, ic), b.wins.contains(&fg))
+                let front = b.wins.contains(&fg);
+                let alert = !front && attention_mode() != attention::Mode::Off && flashing_in(&b.wins);
+                (second::icon_for(b, ic), front, alert)
             })
             .collect()
     })
 }
 
 /// Draws the notch into a bitmap of its own, kept in the state for update() to show.
-pub(super) unsafe fn render(key: isize, m: [i32; 4], hwnd: HWND, apps: &[(HICON, bool)], words: &[(String, u32)], accent: u32, ink: u32) {
+pub(super) unsafe fn render(key: isize, m: [i32; 4], hwnd: HWND, apps: &[(HICON, bool, bool)], words: &[(String, u32)], accent: u32, ink: u32) {
     let scale = SCALE.get().to_bits();
     let font = st(key, |s| {
         if s.font.0.is_null() || s.font.1 != scale {
@@ -72,9 +75,15 @@ pub(super) unsafe fn render(key: isize, m: [i32; 4], hwnd: HWND, apps: &[(HICON,
         let _frame = liquid::frame(dc, bits, wi, hi);
         SetBkMode(dc, TRANSPARENT as i32);
         let mut x = sc(PAD);
-        for (ic, front) in apps {
+        for (ic, front, alert) in apps {
+            let blink_off = *alert && attention_mode() == attention::Mode::Blink && !flash_phase();
+            if *alert && !blink_off {
+                // the lit half of the blink: the whole icon cell flashes in the accent colour
+                let pad = sc(1).max(1) as f32;
+                liquid::fill(dc, x as f32 - pad, sc(TOP) as f32 - pad, sc(ICON) as f32 + 2.0 * pad, sc(ICON) as f32 + 2.0 * pad, sc(4) as f32, accent, 0.8);
+            }
             if !ic.is_null() {
-                mac::draw_icon(dc, *ic, x as f32, sc(TOP) as f32, sc(ICON) as f32, 0.0);
+                mac::draw_icon(dc, *ic, x as f32, sc(TOP) as f32, sc(ICON) as f32, if blink_off { 1.0 } else { 0.0 });
             }
             if *front {
                 let d = sc(5) as f32 / 2.0;

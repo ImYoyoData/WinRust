@@ -43,7 +43,7 @@
 "common_lib.close" = "Fechar"
 "common_lib.install_unsigned_build_commit" = "Instalar build não assinada Commit {short_sha}?"
 "common_lib.build_commit_run_sha_256_does_not_carry" = "A build Commit {short_sha} (execução #{run_number}, SHA-256 {sha256_short}…) não possui assinatura Ed25519 do editor."
-"common_lib.only_huhdept_winrust_repository_main_bra" = "Apenas o repositório HuhDept/WinRust, main, build.yml, commit e integridade SHA-256 do GitHub Actions foram verificados."
+"common_lib.only_huhdept_winrust_repository_main_bra" = "Apenas o repositório ImYoyoData/WinRust, main, build.yml, commit e integridade SHA-256 do GitHub Actions foram verificados."
 "common_lib.this_confirmation_applies_only_to_this_b" = "Esta confirmação vale apenas para esta build. Componentes e configurações são preservados."
 "common_lib.install_anyway" = "Instalar mesmo assim"
 "common_lib.this_cpu_architecture_is_not_supported_f" = "Esta arquitetura de CPU não é compatível com builds de desenvolvedor."

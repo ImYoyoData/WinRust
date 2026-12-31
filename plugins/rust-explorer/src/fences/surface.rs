@@ -95,14 +95,22 @@ pub(crate) fn luminance(c: u32) -> f32 {
 /// `Vec<u32>` here (straight alpha) and premultiplied at the end, because GDI+ drawing onto a DC loses the alpha
 /// channel (it composites against the black behind). Shapes are filled by hand with their alpha; text and icons are
 /// drawn by GDI+ onto a scratch surface each, read back, and source-over blended.
-pub(crate) struct Surface { pub(crate) w: i32, pub(crate) h: i32, pub(crate) px: Vec<u32> }
+pub(crate) struct Surface { pub(crate) w: i32, pub(crate) h: i32, pub(crate) px: Vec<u32>, pub(crate) clip: Option<RECT> }
 
 impl Surface {
-    pub(crate) fn new(w: i32, h: i32) -> Surface { Surface { w, h, px: vec![0; (w.max(1) * h.max(1)) as usize] } }
+    pub(crate) fn new(w: i32, h: i32) -> Surface { Surface { w, h, px: vec![0; (w.max(1) * h.max(1)) as usize], clip: None } }
+
+    fn clip_bounds(&self) -> (i32, i32, i32, i32) {
+        match self.clip {
+            Some(c) => (c.left.max(0), c.top.max(0), c.right.min(self.w), c.bottom.min(self.h)),
+            None => (0, 0, self.w, self.h),
+        }
+    }
 
     /// Source-over of a straight-alpha colour onto the buffer, inside a rounded rect `r` (rad 0 = square).
     pub(crate) fn fill_round(&mut self, r: RECT, argb: u32, rad: i32) {
-        let (l, t, rr, b) = (r.left.max(0), r.top.max(0), r.right.min(self.w), r.bottom.min(self.h));
+        let (cl, ct, cr, cb) = self.clip_bounds();
+        let (l, t, rr, b) = (r.left.max(cl), r.top.max(ct), r.right.min(cr), r.bottom.min(cb));
         if rr <= l || b <= t { return; }
         let d = (rad as f32).min((rr - l) as f32).min((b - t) as f32);
         let (sa, sr, sg, sb) = ((argb >> 24) & 255, (argb >> 16) & 255, (argb >> 8) & 255, argb & 255);
@@ -139,12 +147,13 @@ impl Surface {
     /// destination stores straight alpha, so recover each covered pixel's color by dividing out its coverage (`over`
     /// would multiply by alpha a second time and darken antialiased edges).
     pub(crate) fn over_premultiplied(&mut self, scratch: &[u32], sw: i32, sh: i32, x0: i32, y0: i32) {
+        let (cl, ct, cr, cb) = self.clip_bounds();
         for sy in 0..sh {
             let y = y0 + sy;
-            if y < 0 || y >= self.h { continue; }
+            if y < ct || y >= cb { continue; }
             for sx in 0..sw {
                 let x = x0 + sx;
-                if x < 0 || x >= self.w { continue; }
+                if x < cl || x >= cr { continue; }
                 let s = scratch[(sy * sw + sx) as usize];
                 let sa = (s >> 24) & 255;
                 if sa == 0 { continue; }
@@ -156,12 +165,13 @@ impl Surface {
 
     /// Source-over a straight-alpha scratch surface (read back from a GDI+ bitmap) at (x0, y0).
     pub(crate) fn over(&mut self, scratch: &[u32], sw: i32, sh: i32, x0: i32, y0: i32) {
+        let (cl, ct, cr, cb) = self.clip_bounds();
         for sy in 0..sh {
             let y = y0 + sy;
-            if y < 0 || y >= self.h { continue; }
+            if y < ct || y >= cb { continue; }
             for sx in 0..sw {
                 let x = x0 + sx;
-                if x < 0 || x >= self.w { continue; }
+                if x < cl || x >= cr { continue; }
                 let s = scratch[(sy * sw + sx) as usize];
                 let sa = (s >> 24) & 255;
                 if sa == 0 { continue; }

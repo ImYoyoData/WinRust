@@ -11,6 +11,9 @@ pub(crate) fn save_text(fences: &[Fence]) -> String {
         s.push_str(&format!("fence\t{}\t{}\t{}\t{}\n", f.x, f.y, f.w, f.h));
         // its own line so builds before the active-tab memory keep reading this file (they ignore unknown lines)
         s.push_str(&format!("active\t{}\n", f.active));
+        if f.locked { s.push_str("locked\t1\n"); }
+        if f.collapsed { s.push_str("collapsed\t1\n"); }
+        if let Some(p) = f.opacity { s.push_str(&format!("opacity\t{}\n", p.min(100))); }
         for sh in &f.sheets {
             let title = sh.title.replace('\t', " ");
             match &sh.folder {
@@ -49,11 +52,22 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
         match f[0] {
             "fence" if f.len() == 5 => {
                 let n = |i: usize| f[i].parse::<i32>().unwrap_or(0);
-                out.push((Fence { sheets: vec![], active: 0, x: n(1), y: n(2), w: n(3), h: n(4).max(sc(80)), hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }, None));
+                out.push((Fence::new(vec![], 0, n(1), n(2), n(3), n(4).max(sc(80))), None));
             }
             "active" if f.len() == 2 => {
                 let Some((_, saved)) = out.last_mut() else { continue };
                 *saved = Some(f[1].parse::<usize>().unwrap_or(0));
+            }
+            "locked" if f.len() == 2 => {
+                if let Some((last, _)) = out.last_mut() { last.locked = f[1] == "1"; }
+            }
+            "collapsed" if f.len() == 2 => {
+                if let Some((last, _)) = out.last_mut() { last.collapsed = f[1] == "1"; }
+            }
+            "opacity" if f.len() == 2 => {
+                if let Some((last, _)) = out.last_mut() {
+                    last.opacity = f[1].parse::<i32>().ok().map(|v| v.clamp(0, 100) as u8);
+                }
             }
             "sheet" if f.len() >= 5 => {
                 let Some((last, _)) = out.last_mut() else { continue };

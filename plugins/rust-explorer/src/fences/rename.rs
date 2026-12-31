@@ -6,13 +6,20 @@ use super::*;
 pub(crate) unsafe fn open_tab_edit(h: HWND, i: usize) {
     unsafe {
     close_tab_edit(true); // one box at a time: confirm whatever is open
-    let Some((active, name)) = FENCES.lock().ok().and_then(|f| {
-        let f = f.get(i)?;
-        let s = f.sheets.get(f.active)?;
-        Some((f.active, s.title.clone()))
+    let mut client = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    GetClientRect(h, &mut client);
+    let Some((name, tab)) = FENCES.lock().ok().and_then(|mut f| {
+        let f = f.get_mut(i)?;
+        let active = f.active;
+        let name = f.sheets.get(active)?.title.clone();
+        let scroll = ensure_active_visible(client.right, f.sheets.len(), active, f.tab_scroll.get());
+        f.tab_scroll.set(scroll);
+        let layout = title_layout(client.right, f.sheets.len(), scroll);
+        let tab = *layout.tabs.get(active)?;
+        Some((name, tab))
     }) else { return };
-    let left = plus_left(active);
-    let (wd, ht) = (tab_width(active), title_h() - sc(4) * 2);
+    let left = tab.left;
+    let (wd, ht) = (tab.right - tab.left, title_h() - sc(4) * 2);
     // a popup, not a child: a layered window never shows its children (UpdateLayeredWindow owns every pixel), so a
     // child edit would take the keyboard and stay invisible. The box replaces the active tab in screen coordinates,
     // with the same height, rounded corners and an accent focus ring; its native EDIT still owns typing and the IME.

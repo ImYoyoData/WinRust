@@ -1,17 +1,17 @@
 use super::*;
 
-/// The rectangle to place the menu against for the folder item `k` of a sheet:
+/// The rectangle to place the menu against for folder item `k` of a sheet at vertical scroll `scroll`:
 /// - list view: the 16 px list icon rectangle (the menu goes directly to the right of that icon);
 /// - icons view: a 1x1 point at the centre of the icon graphic. The menu puts one of its four corners there,
 ///   choosing the corner that fits on the monitor and faces away from the pointer so sweeping keeps working.
-pub(crate) fn anchor_for_item(k: usize, w: i32, sheet: &Sheet) -> RECT {
+pub(crate) fn anchor_for_item_scroll(k: usize, w: i32, sheet: &Sheet, scroll: i32) -> RECT {
     if sheet.view == View::Icons {
-        let (x, y, cw, _) = icon_slot(k, w, sheet.scale);
+        let (x, y, cw, _) = icon_slot_scroll(k, w, sheet.scale, scroll);
         let px = sc(sheet.px());
         let (cx, cy) = (x + (cw - px) / 2 + px / 2, y + sc(4) + px / 2);
         return RECT { left: cx, top: cy, right: cx + 1, bottom: cy + 1 };
     }
-    let (y, h) = list_slot(k);
+    let (y, h) = list_slot_scroll(k, scroll);
     let px = sc(16);
     let (x, iy) = (PAD + sc(3), y + (h - px) / 2);
     RECT { left: x, top: iy, right: x + px, bottom: iy + px }

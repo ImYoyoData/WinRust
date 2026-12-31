@@ -2,34 +2,26 @@ use super::*;
 
 // ---------- layout ----------
 
-/// The place of item `i` of the sheet shown at `w` wide, icons view: (x, y, cell_w, cell_h) of its cell.
 /// The place of item `i` of the sheet shown at `w` wide, icons view: (x, y, cell_w, cell_h) of its cell. The cell
 /// is the desktop's own for the sheet's preset (icon + the room its label needs), so a fence spaces its icons
 /// exactly like the desktop does.
-pub(crate) fn icon_slot(i: usize, w: i32, scale: u32) -> (i32, i32, i32, i32) {
+#[cfg(test)]
+pub(crate) fn icon_slot(i: usize, w: i32, scale: u32) -> (i32, i32, i32, i32) { icon_slot_scroll(i, w, scale, 0) }
+
+/// The cell of item `i` shifted up by `scroll` client pixels.
+pub(crate) fn icon_slot_scroll(i: usize, w: i32, scale: u32, scroll: i32) -> (i32, i32, i32, i32) {
     let (_, cw, ch) = crate::desk_metrics::desktop_metrics(scale);
     let (cw, ch) = (sc(cw).max(1), sc(ch).max(1));
     let cols = ((w - PAD * 2) / cw).max(1);
-    ((i as i32 % cols) * cw + PAD, (i as i32 / cols) * ch + PAD + title_h(), cw, ch)
+    ((i as i32 % cols) * cw + PAD, (i as i32 / cols) * ch + PAD + title_h() - scroll, cw, ch)
 }
 
 /// The row of item `i` of the sheet, list view: its y and height.
-pub(crate) fn list_slot(i: usize) -> (i32, i32) { (PAD + title_h() + i as i32 * sc(ROW), sc(ROW)) }
+#[cfg(test)]
+pub(crate) fn list_slot(i: usize) -> (i32, i32) { list_slot_scroll(i, 0) }
 
-/// The width of a sheet tab in the title bar (the same rule for painting and for hit testing).
-pub(crate) fn tab_width(_k: usize) -> i32 { sc(64).min(ui::sc(64) + 24) }
-
-/// The left edge of the "+" button after `sheets` tabs, in client pixels.
-pub(crate) fn plus_left(sheets: usize) -> i32 {
-    sc(TITLE_INSET) + (0..sheets).map(|k| tab_width(k) + sc(TAB_GAP)).sum::<i32>()
-}
-
-/// The narrowest fence that shows every tab and the "+" button plus a blank drag handle after "+", one more "+"-width
-/// of title bar. The right inset is at least one grip wide, so neither "+" nor the trailing move space falls into the
-/// right-edge resize zone when the fence is at its minimum width.
-pub(crate) fn min_fence_width(sheets: usize) -> i32 {
-    plus_left(sheets) + sc(PLUS_W) + sc(PLUS_TRAILING_GAP) + sc(EDGE).max(6).max(sc(TITLE_INSET))
-}
+/// The same list row shifted up by `scroll` client pixels.
+pub(crate) fn list_slot_scroll(i: usize, scroll: i32) -> (i32, i32) { (PAD + title_h() + i as i32 * sc(ROW) - scroll, sc(ROW)) }
 
 /// The non-client code for a borderless fence: each side resizes only along its own axis, only a corner is diagonal,
 /// and everything else (the tabs' blank title-bar area included) stays client area for the fence's own handling.
@@ -52,49 +44,60 @@ pub(crate) fn fence_hit_test(screen: POINT, origin: POINT, w: i32, h: i32, edge:
     }
 }
 
-/// Widens a fence whose tabs no longer fit (a new sheet, a merged sheet or a narrow saved width). The stored width
-/// follows the window at once, so saving and the live layout agree.
+/// Widens a fence whose width no longer fits its title controls (a narrow saved width or a new sheet). The stored
+/// width follows the window at once, while the collapsed display height stays animated through `apply_geometry`.
 pub(crate) fn fit_min_width(h: HWND, i: usize) {
     let grown = FENCES.lock().ok().and_then(|mut f| {
         let f = f.get_mut(i)?;
+        if f.locked { return None; }
         let w = crate::ui::at_dpi_of(h, || min_fence_width(f.sheets.len()));
         if f.w >= w { return None; }
         f.w = w;
-        Some((w, f.h))
+        f.h = f.h.max(min_fence_height());
+        Some(())
     });
-    let Some((w, ht)) = grown else { return };
-    unsafe { SetWindowPos(h, ptr::null_mut(), 0, 0, w, ht, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) };
+    if grown.is_some() { apply_geometry(h, i); }
 }
+
+/// The narrowest fence height that keeps its title bar plus a small body.
+pub(crate) fn min_fence_height() -> i32 { title_h() + sc(PAD) * 2 }
 
 /// Keeps the stored size in step with the window on every WM_SIZE, not only at the end of a system resize: a
 /// missed WM_EXITSIZEMOVE left f.w stale, the double click hit-tested another cell, and fit_min_width then snapped
-/// the fence to its minimum width. WM_SIZE also fires inside CreateWindowExW before GWLP_USERDATA is set, so only
-/// the window already registered for this fence may write its state.
+/// the fence to its minimum width. Programmatic fold/animation sizing and collapsed windows are ignored: their
+/// geometry is runtime only and the stored height stays the expanded one.
 pub(crate) fn note_size(h: HWND, i: usize, wp: WPARAM, lp: LPARAM) {
+    if in_geometry() { return; }
     let (w, ht) = (lp as u16 as i32, (lp >> 16) as u16 as i32);
     if wp != SIZE_RESTORED as usize || w <= 0 || ht <= 0 { return; }
+    let (mut clamped_scroll, mut tab_scroll_changed) = (false, false);
     if let Ok(mut f) = FENCES.lock() {
-        if let Some(f) = f.get_mut(i).filter(|f| f.hwnd.get() == h as isize) { f.w = w; f.h = ht; }
+        if let Some(f) = f.get_mut(i) {
+            if f.hwnd.get() != h as isize || f.collapsed { return; }
+            f.w = w; f.h = ht;
+            let scroll_before = f.scroll.get();
+            let _ = sync_fence_scroll(f, w, ht);
+            clamped_scroll = f.scroll.get() != scroll_before;
+            let tab_before = f.tab_scroll.get();
+            let next = ensure_active_visible(w, f.sheets.len(), f.active, tab_before);
+            if next != tab_before { f.tab_scroll.set(next); tab_scroll_changed = true; }
+        }
     }
+    let _ = (clamped_scroll, tab_scroll_changed);
 }
 
 /// The system move/resize (WM_NCHITTEST's HT edges) ended: keep the new place and size, and persist them.
 pub(crate) fn exit_size_move(h: HWND, i: usize) {
     let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     unsafe { GetWindowRect(h, &mut rc); }
-    if let Ok(mut f) = FENCES.lock() { if let Some(f) = f.get_mut(i) { f.x = rc.left; f.y = rc.top; f.w = rc.right - rc.left; f.h = rc.bottom - rc.top; } }
+    if let Ok(mut f) = FENCES.lock() {
+        if let Some(f) = f.get_mut(i) {
+            if f.locked || f.collapsed { return; }
+            f.x = rc.left; f.y = rc.top; f.w = rc.right - rc.left; f.h = (rc.bottom - rc.top).max(min_fence_height());
+            let _ = sync_fence_scroll(f, f.w, f.h);
+        }
+    }
     save();
-}
-
-/// The insertion slot for a title-bar pointer position: before the first tab whose centre lies to its right.
-pub(crate) fn tab_insert_slot(x: i32, sheets: usize) -> usize {
-    let gap = sc(TAB_GAP);
-    (0..sheets).take_while(|&k| x > sc(TITLE_INSET) + k as i32 * (tab_width(k) + gap) + tab_width(k) / 2).count()
-}
-
-/// The centre line of the gap before tab `slot` (0 = before the first, `sheets` = after the last, before "+").
-pub(crate) fn tab_marker_x(slot: usize) -> i32 {
-    sc(TITLE_INSET) + slot as i32 * (tab_width(0) + sc(TAB_GAP)) - sc(TAB_GAP) / 2
 }
 
 /// A tab click becomes a drag only after the system's drag threshold; smaller jitter stays a click.
@@ -122,6 +125,7 @@ pub(crate) fn move_sheet(fences: &mut Vec<Fence>, src_f: usize, src_s: usize, ds
         f.sheets.insert(at, sheet);
         f.active = at;
         f.sel.borrow_mut().clear();
+        f.scroll.set(0);
         return Some(SheetMove { target: src_f, at, removed_hwnd: 0 });
     }
     if fences[dst_f].sheets.len() >= MAX_SHEETS { return None; }
@@ -134,15 +138,18 @@ pub(crate) fn move_sheet(fences: &mut Vec<Fence>, src_f: usize, src_s: usize, ds
         f.sheets.insert(at, sheet);
         f.active = at;
         f.sel.borrow_mut().clear();
+        f.scroll.set(0);
         Some(SheetMove { target, at, removed_hwnd: removed.hwnd.get() })
     } else {
         let src = &mut fences[src_f];
         src.active = src_s.min(src.sheets.len() - 1);
         src.sel.borrow_mut().clear();
+        src.scroll.set(0);
         let dst = &mut fences[dst_f];
         dst.sheets.insert(at, sheet);
         dst.active = at;
         dst.sel.borrow_mut().clear();
+        dst.scroll.set(0);
         Some(SheetMove { target: dst_f, at, removed_hwnd: 0 })
     }
 }
@@ -165,6 +172,7 @@ pub(crate) fn merge_all_sheets(fences: &mut [Fence], src_f: usize, dst_f: usize)
     dst.sheets.extend(moved);
     dst.active = dst.sheets.len() - 1;
     dst.sel.borrow_mut().clear();
+    dst.scroll.set(0);
     true
 }
 
@@ -176,7 +184,8 @@ pub(crate) fn detach_sheet_at(fences: &mut Vec<Fence>, src_f: usize, src_s: usiz
     let sheet = src.sheets.remove(src_s);
     src.active = src_s.min(src.sheets.len() - 1);
     src.sel.borrow_mut().clear();
-    fences.push(Fence { sheets: vec![sheet], active: 0, x, y, w, h, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) });
+    src.scroll.set(0);
+    fences.push(Fence::new(vec![sheet], 0, x, y, w, h));
     Some(fences.len() - 1)
 }
 
@@ -194,13 +203,17 @@ fn approx_label_width(label: &str) -> i32 {
 /// The item under a client point, icons or list view, or None on the background. `n` items are laid out.
 /// Hit-testing is tightened to the actual icon + label bounds so clicking or right-clicking blank space inside a cell
 /// or past the end of a list label targets the fence background rather than an adjacent file.
-pub(crate) fn item_at(pt: POINT, sh: &Sheet, w: i32, n: usize) -> Option<usize> {
-    if pt.y < PAD + title_h() { return None; }
+#[cfg(test)]
+pub(crate) fn item_at(pt: POINT, sh: &Sheet, w: i32, n: usize) -> Option<usize> { item_at_scroll(pt, sh, w, n, 0) }
+
+/// The same, with the active sheet scrolled up by `scroll` pixels. Nothing in the title bar is ever hit.
+pub(crate) fn item_at_scroll(pt: POINT, sh: &Sheet, w: i32, n: usize, scroll: i32) -> Option<usize> {
+    if pt.y < title_h() { return None; }
     let count = n.min(sh.items.len());
     for i in 0..count {
         match sh.view {
             View::Icons => {
-                let (x, y, cw, ch) = icon_slot(i, w, sh.scale);
+                let (x, y, cw, ch) = icon_slot_scroll(i, w, sh.scale, scroll);
                 if pt.x < x || pt.x >= x + cw || pt.y < y || pt.y >= y + ch { continue; }
                 let ipx = sc(sh.px());
                 let pad = sc(4);
@@ -225,7 +238,7 @@ pub(crate) fn item_at(pt: POINT, sh: &Sheet, w: i32, n: usize) -> Option<usize> 
                 }
             }
             View::List => {
-                let (ly, ch) = list_slot(i);
+                let (ly, ch) = list_slot_scroll(i, scroll);
                 let (x, cw) = (PAD, w - PAD * 2);
                 if pt.y < ly || pt.y >= ly + ch { continue; }
                 let label = crate::shown_name(&sh.items[i], true, item_path_and_kind(sh, &sh.items[i]).1);
@@ -239,15 +252,21 @@ pub(crate) fn item_at(pt: POINT, sh: &Sheet, w: i32, n: usize) -> Option<usize> 
 
 /// Items whose laid-out cell intersects the rectangle dragged from `start` to `end` in fence-client pixels. The
 /// rectangle is normalized, so dragging in any direction works; an empty or one-dimensional drag selects nothing.
+#[cfg(test)]
 pub(crate) fn marquee_hits(sheet: &Sheet, client_width: i32, start: POINT, end: POINT) -> Vec<usize> {
+    marquee_hits_scroll(sheet, client_width, start, end, 0)
+}
+
+/// The same, taking the active vertical scroll offset.
+pub(crate) fn marquee_hits_scroll(sheet: &Sheet, client_width: i32, start: POINT, end: POINT, scroll: i32) -> Vec<usize> {
     let (l, r) = (start.x.min(end.x), start.x.max(end.x));
     let (t, b) = (start.y.min(end.y), start.y.max(end.y));
     if l == r || t == b { return vec![]; }
     let mut hits = vec![];
     for k in 0..sheet.items.len() {
         let (x, y, cw, ch) = match sheet.view {
-            View::Icons => icon_slot(k, client_width, sheet.scale),
-            View::List => (PAD, list_slot(k).0, client_width - PAD * 2, list_slot(k).1),
+            View::Icons => icon_slot_scroll(k, client_width, sheet.scale, scroll),
+            View::List => (PAD, list_slot_scroll(k, scroll).0, client_width - PAD * 2, list_slot_scroll(k, scroll).1),
         };
         if x < r && x + cw > l && y < b && y + ch > t { hits.push(k); }
     }
@@ -257,18 +276,24 @@ pub(crate) fn marquee_hits(sheet: &Sheet, client_width: i32, start: POINT, end: 
 /// The final cell index a dragged icon targets at client point `pt` in the active sheet. Icons view maps the floor
 /// grid cell (including empty trailing cells, clamped to the last occupied index); list view maps the row. The title
 /// strip is not a drop target. None when the sheet is empty or the pointer is above the items.
+#[cfg(test)]
 pub(crate) fn item_drop_index(sheet: &Sheet, client_width: i32, pt: POINT, n: usize) -> Option<usize> {
-    if n == 0 || pt.y < PAD + title_h() { return None; }
+    item_drop_index_scroll(sheet, client_width, pt, n, 0)
+}
+
+/// The same, taking the active vertical scroll offset.
+pub(crate) fn item_drop_index_scroll(sheet: &Sheet, client_width: i32, pt: POINT, n: usize, scroll: i32) -> Option<usize> {
+    if n == 0 || pt.y < title_h() || (scroll == 0 && pt.y < PAD + title_h()) { return None; }
     let raw = match sheet.view {
         View::Icons => {
             let (_, cw, ch) = crate::desk_metrics::desktop_metrics(sheet.scale);
             let (cw, ch) = (sc(cw).max(1), sc(ch).max(1));
             let cols = ((client_width - PAD * 2) / cw).max(1);
             let col = ((pt.x - PAD).max(0) / cw).min(cols - 1);
-            let row = ((pt.y - (PAD + title_h())) / ch).max(0);
+            let row = ((pt.y - (PAD + title_h()) + scroll) / ch).max(0);
             row * cols + col
         }
-        View::List => ((pt.y - (PAD + title_h())).max(0) / sc(ROW).max(1)).max(0),
+        View::List => ((pt.y - (PAD + title_h()) + scroll).max(0) / sc(ROW).max(1)).max(0),
     };
     Some((raw.max(0) as usize).min(n - 1))
 }
