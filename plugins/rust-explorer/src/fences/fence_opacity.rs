@@ -103,8 +103,3 @@ pub(crate) fn fence_border_alpha(body_a: u8) -> u8 { body_a.max(96) }
 /// The dimmed alpha of the dragging cues (the picked tab's placeholder and the selection being dragged): a
 /// quarter of the body's, but never below this floor, or both vanish on a transparent body.
 pub(crate) fn fence_drag_alpha(body_a: u8) -> u8 { (body_a / 4).max(48) }
-
-/// At low opacity the wallpaper, not the body colour, sits behind the text, and the theme's text colour can
-/// match it (white on a bright wallpaper, black on a dark one). The painter then puts a halo of the opposite
-/// shade behind every glyph (see `text_shadow_pixels`); an opaque body needs none and keeps the crisp look.
-pub(crate) fn fence_text_shadow(body_a: u8) -> bool { body_a < 128 }

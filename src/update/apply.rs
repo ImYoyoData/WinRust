@@ -169,6 +169,11 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
     if i18n::install::restart_stale_topbar(|t| crate::task::run(t).is_ok()) == Some(false) {
         log("autoupdate: topbar stopped, its task did not start it");
     }
+    // A replaced rust-explorer/rs-shell keeps the old desktop running (or leaves it black after a restart): bring
+    // the new shell back in this session instead of asking the user to reboot.
+    if let Err(e) = i18n::install::restart_stale_component("rust-explorer", |t| crate::task::run(t).is_ok(), |p| crate::task::run_prefix(p)) {
+        log(&format!("autoupdate: rust-explorer restart: {e}"));
+    }
     if outcome.is_ok() {
         if approved.is_some() {
             mark_notified(&tracked_version()); // the person has just updated: no popup about the same version

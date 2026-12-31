@@ -1,7 +1,7 @@
 //! Pure state machine, timing, pixel darkening, and geometry helpers for idle taskbar dimming.
 
 pub(crate) const DEFAULT_STRENGTH: u32 = 70;
-pub(crate) const STRENGTH_CHOICES: [u32; 6] = [40, 50, 60, 70, 80, 90];
+pub(crate) const STRENGTH_CHOICES: [u32; 9] = [15, 20, 30, 40, 50, 60, 70, 80, 90];
 pub(crate) const DEFAULT_DELAY_MS: u32 = 600;
 /// Stored option value for immediate dimming (`0` is reserved for the default because `set_opt(_, 0)` deletes the file).
 pub(crate) const DELAY_IMMEDIATE_OPT: u32 = 1;
@@ -134,7 +134,7 @@ impl BarDim {
 }
 
 pub(crate) fn strength_pct(opt_val: u32) -> u32 {
-    if opt_val == 0 { DEFAULT_STRENGTH } else { opt_val.clamp(STRENGTH_CHOICES[0], STRENGTH_CHOICES[5]) }
+    if opt_val == 0 { DEFAULT_STRENGTH } else { opt_val.clamp(STRENGTH_CHOICES[0], STRENGTH_CHOICES[STRENGTH_CHOICES.len() - 1]) }
 }
 
 pub(crate) fn delay_ms_of(opt_val: u32) -> u64 {
@@ -204,7 +204,7 @@ mod tests {
     fn decodes_defaults_immediate_and_clamped_options() {
         assert_eq!(strength_pct(0), 70);
         assert_eq!(strength_pct(40), 40);
-        assert_eq!(strength_pct(1), 40);
+        assert_eq!(strength_pct(1), 15);
         assert_eq!(strength_pct(99), 90);
         assert_eq!(delay_ms_of(0), 600);
         assert_eq!(delay_ms_of(DELAY_IMMEDIATE_OPT), 0);

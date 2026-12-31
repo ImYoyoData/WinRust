@@ -64,7 +64,9 @@ pub(crate) fn press_item(i: usize, k: usize, ctrl: bool, shift: bool) -> Option<
                 }
             }
             changed.push(f.hwnd.get());
-            if can_drag && !f.locked {
+            if can_drag {
+                // Reordering icons inside the sheet still works while the fence position is locked; the lock only
+                // stops moving the fence, resizing it, and dragging items to another fence or the desktop.
                 pending = Some(ItemDrag { fence: i, item: k, start_x: 0, start_y: 0, dragging: false, collapse_on_up: collapse, target: None, grab_offset: (0, 0), last_pt: POINT { x: 0, y: 0 } });
             }
         }

@@ -34,9 +34,10 @@ pub(crate) fn wheel_notches(rest: i32, delta: i32) -> (i32, i32) {
     (sum / 120, sum % 120)
 }
 
-/// Pure: scroll offset after `notches` of the wheel (positive = wheel away from the user = scroll down).
+/// Pure: scroll offset after `notches` of the wheel (positive = wheel forward / away from the user = scroll up;
+/// negative = wheel toward the user = scroll down, which increases the offset).
 pub(crate) fn scroll_after_wheel(scroll: i32, notches: i32, max: i32) -> i32 {
-    (scroll + notches * sc(WHEEL_STEP)).clamp(0, max)
+    (scroll - notches * sc(WHEEL_STEP)).clamp(0, max)
 }
 
 /// Pure: scroll offset after a keyboard step. `vk` is a virtual key; only the scrolling keys answer.

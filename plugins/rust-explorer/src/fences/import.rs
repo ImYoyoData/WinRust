@@ -7,15 +7,15 @@ const IMPORT_ITEMS_MAX: usize = 512;
 
 #[derive(Debug)]
 pub(crate) struct ImportFence {
-    x: i32, y: i32, w: i32, h: i32,
-    line: usize,
-    sheets: Vec<ImportSheet>,
+    pub(crate) x: i32, pub(crate) y: i32, pub(crate) w: i32, pub(crate) h: i32,
+    pub(crate) line: usize,
+    pub(crate) sheets: Vec<ImportSheet>,
 }
 
 #[derive(Debug)]
-struct ImportSheet {
-    title: String,
-    items: Vec<String>,
+pub(crate) struct ImportSheet {
+    pub(crate) title: String,
+    pub(crate) items: Vec<String>,
 }
 
 /// An imported item with no matching file on the user or public desktop; reported only, never created or moved.
@@ -88,9 +88,14 @@ fn desktop_match(item: &str, desktop: &[String]) -> Option<String> {
 /// without a matching desktop file are omitted from the fences and returned in `unmatched`. Nothing is created,
 /// moved or deleted.
 pub(crate) fn preview_import(text: &str, desktop: &[String]) -> Result<Preview, String> {
+    preview_fences(parse_import(text)?, desktop)
+}
+
+/// Same mapping for already-parsed records (the text format and Tencent DeskGo share it).
+fn preview_fences(imported: Vec<ImportFence>, desktop: &[String]) -> Result<Preview, String> {
     let (mut fences, mut unmatched) = (Vec::new(), Vec::new());
     let (mut tabs, mut items, mut matched) = (0usize, 0usize, 0usize);
-    for imp in parse_import(text)? {
+    for imp in imported {
         let group = imp.sheets.first().map(|s| s.title.clone()).unwrap_or_default();
         let mut sheets = Vec::with_capacity(imp.sheets.len());
         for sh in imp.sheets {
@@ -111,6 +116,11 @@ pub(crate) fn preview_import(text: &str, desktop: &[String]) -> Result<Preview, 
         fences.push(Fence::new(sheets, 0, imp.x, imp.y, w, imp.h.max(sc(80))));
     }
     Ok(Preview { fences, unmatched, tabs, items, matched })
+}
+
+/// Pure: Tencent DeskGo's `FencesDataFile.dat` decrypted and mapped onto the desktop the same way as the text format.
+pub(crate) fn preview_deskgo(data: &[u8], desktop: &[String]) -> Result<Preview, String> {
+    preview_fences(deskgo::parse_groups(data)?, desktop)
 }
 
 fn same_fence(a: &Fence, b: &Fence) -> bool {

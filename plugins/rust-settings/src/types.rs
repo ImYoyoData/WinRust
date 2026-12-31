@@ -130,6 +130,7 @@ pub(crate) enum Op {
     Gallery, // show or hide the standard WinRust styles below this row
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
     BarFlag(u8), StartList, StartGroups, // topbar flag; Start list and letter groups
+    OxidHideStyle, // Oxid's dock "When hidden" choice (glass.txt hide_style)
     ExplorerOpt(u8), ExplorerFlag(u8), // rust-explorer options, see explorer_opts
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
     WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
@@ -166,6 +167,9 @@ pub(crate) enum Cmd {
     WinRustDevInstallSigned(String, u64), // install verified signed rolling dev build
     WinRustDevInstallUnsigned, // explicit per-build confirmed install of downloaded unsigned artifact
     WinRustDevReturnStable, // switch back to Stable from Developer section
+    OpenOxidSettings, // open oxid-settings.exe (the Oxid style's own settings window)
+    OpenUrl(String), // open an https address in the default browser
+    RestartComputer, // restart Windows (asks first)
     /// The uninstall command and the program's icon (file, index).
     Uninstall(String, Option<(String, i32)>),
     BtPair(String),

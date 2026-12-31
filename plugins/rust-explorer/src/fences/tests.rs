@@ -999,8 +999,6 @@
         assert_eq!(fence_drag_alpha(192), 48);
         assert_eq!(fence_drag_alpha(200), 50);
         assert_eq!(fence_drag_alpha(255), 63);
-        // the text halo is a translucent-body device only
-        assert!(fence_text_shadow(0) && fence_text_shadow(127) && !fence_text_shadow(128) && !fence_text_shadow(255));
     }
 
     #[test]
@@ -1029,41 +1027,6 @@
     }
 
     #[test]
-    fn fence_text_halo_contrasts_on_bright_and_dark_wallpaper() {
-        ui::set_dpi(96);
-        // the mask itself: coverage kept, colour flipped to the opposite shade, empty pixels stay empty
-        assert_eq!(text_shadow_pixels(&[0xFFFF_FFFF], true), vec![0xFF00_0000]);
-        assert_eq!(text_shadow_pixels(&[0xFF00_0000], false), vec![0xFFFF_FFFF]);
-        assert_eq!(text_shadow_pixels(&[0x0000_0000], true), vec![0]);
-        assert_eq!(text_shadow_pixels(&[0x8040_4040], true), vec![0x8000_0000]);
-        // a solid glyph block stamped the painter's way (halo one pixel to every side, glyph on top) over a
-        // transparent body: the outline pixel beside the glyph must read against either wallpaper shade, where
-        // the glyph's own colour matches it
-        let render = |wallpaper: (i32, i32, i32), text: u32| -> ((i32, i32, i32), (i32, i32, i32)) {
-            let mut glyph = vec![0u32; 40 * 40];
-            for y in 10..20 { for x in 10..20 { glyph[(y * 40 + x) as usize] = desk_icons::argb(255, text); } }
-            let shadow = text_shadow_pixels(&glyph, luminance(text) >= 0.5);
-            let mut surf = Surface::new(40, 40);
-            surf.fill_round(RECT { left: 0, top: 0, right: 40, bottom: 40 }, desk_icons::argb(fence_hit_alpha(0), 0x0020_2020), 0);
-            for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] { surf.over(&shadow, 40, 40, dx, dy); }
-            surf.over(&glyph, 40, 40, 0, 0);
-            surf.premultiply();
-            let over = |x: i32, y: i32| -> (i32, i32, i32) {
-                let p = surf.px[(y * surf.w + x) as usize];
-                let a = ((p >> 24) & 255) as i32;
-                let ch = |c: u32, wp: i32| c as i32 + (wp * (255 - a) + 127) / 255;
-                (ch(p & 255, wallpaper.0), ch((p >> 8) & 255, wallpaper.1), ch((p >> 16) & 255, wallpaper.2))
-            };
-            (over(15, 15), over(15, 9)) // inside the glyph, and the halo pixel just above it
-        };
-        let (inside, halo) = render((240, 240, 240), 0x00FF_FFFF); // light text on a bright wallpaper
-        assert!(inside.0 > 230 && inside.1 > 230, "the light glyph itself paints, got {inside:?}");
-        assert!(halo.0 < 80 && halo.1 < 80 && halo.2 < 80, "its black halo reads on the bright wallpaper, got {halo:?}");
-        let (inside, halo) = render((15, 15, 15), 0x0000_0000); // dark text on a dark wallpaper
-        assert!(inside.0 < 40 && inside.1 < 40, "the dark glyph itself paints, got {inside:?}");
-        assert!(halo.0 > 170 && halo.1 > 170 && halo.2 > 170, "its white halo reads on the dark wallpaper, got {halo:?}");
-    }
-    #[test]
     fn scrolling_helpers_cover_wheel_keys_thumb_and_scrolled_hit_testing() {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_END, VK_HOME, VK_RETURN};
         ui::set_dpi(96);
@@ -1079,9 +1042,10 @@
         let (n0, rest) = wheel_notches(0, 60);
         assert_eq!((n0, rest), (0, 60), "part of a notch accumulates");
         assert_eq!(wheel_notches(60, 60), (1, 0));
-        assert_eq!(scroll_after_wheel(0, 1, max), sc(60).min(max));
-        assert_eq!(scroll_after_wheel(max, 5, max), max);
-        assert_eq!(scroll_after_wheel(0, -1, max), 0);
+        assert_eq!(scroll_after_wheel(0, -1, max), sc(60).min(max), "wheel down scrolls down");
+        assert_eq!(scroll_after_wheel(0, 1, max), 0, "wheel up stays at the top");
+        assert_eq!(scroll_after_wheel(max, 5, max), (max - 5 * sc(60)).max(0), "wheel up scrolls up");
+        assert_eq!(scroll_after_wheel(max, -5, max), max, "wheel down at the bottom stays there");
         assert_eq!(scroll_after_key(max, VK_HOME, max), Some(0));
         assert_eq!(scroll_after_key(0, VK_END, max), Some(max));
         assert!(scroll_after_key(0, VK_DOWN, max).unwrap() > 0);

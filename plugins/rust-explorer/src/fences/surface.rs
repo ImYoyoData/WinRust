@@ -62,23 +62,12 @@ pub(crate) fn tab_indicator_rect(tab: RECT, multi: bool, active: bool, picked: b
 
 /// Alpha mask for an icon shadow. Dark surfaces keep a near-black shadow for depth; light surfaces use a much lighter
 /// neutral-gray drop shadow so colored icons do not acquire a heavy black outline. Icons use this mask at every
-/// opacity; text uses `text_shadow_pixels` only, and only on a translucent body (see `fence_text_shadow`).
+/// opacity; text stays crisp with no outline at all.
 pub(crate) fn icon_shadow_pixels(pixels: &[u32], dark: bool) -> Vec<u32> {
     const GRAY: u32 = 0x0080_8080;
     pixels.iter().map(|p| {
         let a = (p >> 24) & 255;
         if a == 0 { 0 } else if dark { (a / 2) << 24 } else { (((a * 64 + 127) / 255) << 24) | GRAY }
-    }).collect()
-}
-
-/// The glyph coverage of a text scratch recolored as a halo: black behind light text, white behind dark text,
-/// each glyph pixel keeping its own alpha so antialiased edges fade into the halo. The painter stamps this mask
-/// one pixel to every side under the text itself (see `fence_text_shadow`), which keeps the glyph readable on a
-/// wallpaper of either shade showing through a transparent fence.
-pub(crate) fn text_shadow_pixels(pixels: &[u32], light_text: bool) -> Vec<u32> {
-    pixels.iter().map(|p| {
-        let a = (p >> 24) & 255;
-        if a == 0 { 0 } else if light_text { a << 24 } else { (a << 24) | 0x00FF_FFFF }
     }).collect()
 }
 

@@ -26,8 +26,13 @@ pub(super) const MAX_IMAGE_BYTES: usize = 24 * 1024 * 1024; // as kept: packed
 pub(super) const MAX_TOTAL_IMAGE_BYTES: usize = 32 * 1024 * 1024; // as kept: packed
 pub(super) const MAX_TEXT_UNITS: usize = 1024 * 1024; // UTF-16 units; a longer copy is left out of history, not cut
 
-// Panel layout in logical pixels (scaled by crate::sc).
-pub(super) const PANEL_W: i32 = 356;
+// Panel layout in logical pixels (scaled by crate::sc): recent items on the left, pinned items in their own
+// side column on the right.
+pub(super) const PANEL_W: i32 = 604;
+pub(super) const MAIN_X0: i32 = PAD_X;
+pub(super) const MAIN_X1: i32 = 344;
+pub(super) const SIDE_X0: i32 = 360;
+pub(super) const SIDE_X1: i32 = PANEL_W - PAD_X;
 pub(super) const PANEL_MAX_H: i32 = 474;
 pub(super) const HEAD_H: i32 = 64;
 pub(super) const PAD_X: i32 = 14;
@@ -106,6 +111,7 @@ pub(super) struct PanelState {
     pub(super) bar: HWND,
     pub(super) target: HWND,
     pub(super) scroll: i32,
+    pub(super) side_scroll: i32,
     pub(super) sel: usize,
     pub(super) hover: Option<Hit>,
     pub(super) tracking: bool,

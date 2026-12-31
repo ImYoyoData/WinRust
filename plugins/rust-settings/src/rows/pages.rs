@@ -205,6 +205,16 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
                 rows.extend([
                     head("WinRust"),
                     Row::Info(tr!("rust_settings.version_2").into(), winrust_version()),
+                    Row::Item(
+                        t!("Автор", "Author", ar: "المؤلف", ja: "作者", pt: "Autor", zh: "作者", cs: "Autor", es: "Autor", de: "Autor", fr: "Auteur", tr: "Yazar", tw: "作者", ko: "저자", uk: "Автор", pl: "Autor").into(),
+                        "HuhDept".into(),
+                        Cmd::OpenUrl("https://github.com/HuhDept".into()),
+                    ),
+                    Row::Item(
+                        t!("Сопровождающий", "Maintainer", ar: "المشرف", ja: "メンテナー", pt: "Mantenedor", zh: "维护者", cs: "Správce", es: "Mantenedor", de: "Betreuer", fr: "Mainteneur", tr: "Bakımcı", tw: "維護者", ko: "관리자", uk: "Супровідник", pl: "Opiekun").into(),
+                        "Yoyo (ImYoyoData)".into(),
+                        Cmd::OpenUrl("https://github.com/ImYoyoData".into()),
+                    ),
                     // About keeps installed version visible; update controls live on the WinRust Updates page.
                 ]);
                 rows
@@ -231,6 +241,7 @@ fn personalization_rows() -> Vec<Row> {
     let mut rows = look::appearance_rows();
     look::caelestia::sync_rows(&mut rows);
     rows.extend(look::colors::rows());
+    rows.extend(look::oxid::rows());
     rows.push(head(tr!("rust_settings.winrust_bar_desktop")));
     rows.extend(look::personal_rows());
     rows.push(topbar_opts::tiler::row());
@@ -267,7 +278,8 @@ mod tests {
         let rows = personalization_rows();
         assert!(matches!(rows.first(), Some(Row::Header(_))));
         let headers: Vec<usize> = rows.iter().enumerate().filter_map(|(i, r)| matches!(r, Row::Header(_)).then_some(i)).collect();
-        assert_eq!(headers.len(), 10);
+        let want = 10 + usize::from(winrust_common::style::style() == winrust_common::style::Style::Mac || look::oxid::oxid_settings_exe().is_some());
+        assert_eq!(headers.len(), want);
         assert!(headers.windows(2).all(|w| w[1] > w[0] + 1), "every section must have at least one row");
         let pos = |pred: fn(&Row) -> bool| rows.iter().position(pred).expect("missing expected row");
         let order = [

@@ -14,8 +14,8 @@ unsafe fn current_hit(x: i32, y: i32) -> Option<Hit> {
     let cats = PANEL.with_borrow(|p| p.as_ref().map(|s| s.categories.clone()).unwrap_or_default());
     search::with_view(|v| {
         let (_, ph) = content_and_panel_h(v, head);
-        let scroll = PANEL.with_borrow(|p| p.as_ref().map_or(0, |s| s.scroll));
-        hit_test(v, scroll, ph, x, y, &cats, head)
+        let (scroll, side_scroll) = PANEL.with_borrow(|p| p.as_ref().map_or((0, 0), |s| (s.scroll, s.side_scroll)));
+        hit_test(v, scroll, side_scroll, ph, x, y, &cats, head)
     })
 }
 
@@ -105,7 +105,7 @@ unsafe fn on_key(hw: HWND, vk: u16, lp: isize) {
         VK_HOME | VK_END | VK_PRIOR | VK_NEXT if len > 0 => {
             let Some(sel) = PANEL.with_borrow(|p| p.as_ref().map(|st| st.sel)) else { return };
             let head = panel_head();
-            let to = search::with_view(|v| jump(&card_spans(v), content_and_panel_h(v, head).1 - head, sel, vk));
+            let to = search::with_view(|v| jump(&view_spans(v), content_and_panel_h(v, head).1 - head, sel, vk));
             PANEL.with_borrow_mut(|p| if let Some(st) = p.as_mut() { st.sel = to });
             ensure_visible(to);
             InvalidateRect(hw, null(), 0);
@@ -255,8 +255,8 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                 if d.moved {
                     let head = panel_head();
                     let to = search::with_view(|v| {
-                        let scroll = PANEL.with_borrow(|p| p.as_ref().map_or(0, |s| s.scroll));
-                        pinned_drop_pos(v, scroll, head, d.cur_y)
+                        let side_scroll = PANEL.with_borrow(|p| p.as_ref().map_or(0, |s| s.side_scroll));
+                        pinned_drop_pos(v, side_scroll, head, d.cur_y)
                     });
                     edit(hw, |v| { let _ = reorder_pinned(v, d.from, to); });
                 } else {
@@ -329,13 +329,21 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         }
         WM_MOUSEWHEEL => {
             let delta = (wp >> 16) as i16 as i32;
+            let mut pt = POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 };
+            ScreenToClient(hw, &mut pt);
+            let side = in_side_column(pt.x);
             let head = panel_head();
             search::with_view(|v| {
                 let (_, ph) = content_and_panel_h(v, head);
-                let ms = max_scroll(v, ph, head);
                 PANEL.with_borrow_mut(|p| {
                     if let Some(st) = p.as_mut() {
-                        st.scroll = (st.scroll - delta / 3).clamp(0, ms);
+                        if side {
+                            let ms = max_side_scroll(v, ph, head);
+                            st.side_scroll = (st.side_scroll - delta / 3).clamp(0, ms);
+                        } else {
+                            let ms = max_scroll(v, ph, head);
+                            st.scroll = (st.scroll - delta / 3).clamp(0, ms);
+                        }
                     }
                 });
             });
@@ -350,12 +358,21 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
                 if dy != 0 {
                     let head = panel_head();
+                    let mut pt = POINT::default();
+                    GetCursorPos(&mut pt);
+                    ScreenToClient(hw, &mut pt);
+                    let side = in_side_column(pt.x);
                     search::with_view(|v| {
                         let (_, ph) = content_and_panel_h(v, head);
-                        let ms = max_scroll(v, ph, head);
                         PANEL.with_borrow_mut(|p| {
                             if let Some(st) = p.as_mut() {
-                                st.scroll = st.scroll.saturating_add(dy).clamp(0, ms);
+                                if side {
+                                    let ms = max_side_scroll(v, ph, head);
+                                    st.side_scroll = st.side_scroll.saturating_add(dy).clamp(0, ms);
+                                } else {
+                                    let ms = max_scroll(v, ph, head);
+                                    st.scroll = st.scroll.saturating_add(dy).clamp(0, ms);
+                                }
                             }
                         });
                     });

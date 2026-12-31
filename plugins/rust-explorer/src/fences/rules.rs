@@ -197,6 +197,21 @@ pub(crate) fn collect_desktop_entries(existing: &[Fence]) -> Vec<DesktopEntry> {
     out
 }
 
+/// Desktop background "Organize now": create a fence if there are none, then sort desktop files into matching rule
+/// sheets across all fences (default rule boxes are added to the first suitable fence when none exist).
+pub(crate) fn organize_all(h: HWND, at: Option<POINT>) {
+    if FENCES.lock().map(|f| f.is_empty()).unwrap_or(false) {
+        create(h, Some(at));
+    }
+    let target = FENCES.lock().ok().and_then(|f| {
+        f.iter().position(|f| f.sheets.iter().any(|s| s.folder.is_none() && s.rule.is_some()))
+            .or_else(|| f.iter().position(|f| f.sheets.iter().any(|s| s.folder.is_none())))
+    }).unwrap_or(0);
+    let fence_hwnd = FENCES.lock().ok().and_then(|f| f.get(target).map(|f| f.hwnd.get())).unwrap_or(0);
+    let fh = if fence_hwnd != 0 { fence_hwnd as HWND } else { h };
+    organize_desktop(fh, target);
+}
+
 /// Right-click "Organize now": ensures default rule boxes exist, sorts desktop items into matching boxes, saves and repaints.
 pub(crate) fn organize_desktop(h: HWND, i: usize) -> usize {
     let entries = FENCES.lock().map(|f| collect_desktop_entries(&f)).unwrap_or_default();

@@ -235,6 +235,13 @@ pub(crate) fn winrust_update_rows() -> Vec<Row> {
             Cmd::WinRustRestartAll,
         ));
     }
+    if !primary_busy {
+        rows.push(Row::Item(
+            t!("Перезагрузить компьютер…", "Restart computer…", ar: "إعادة تشغيل الكمبيوتر…", ja: "コンピューターを再起動…", pt: "Reiniciar o computador…", zh: "重启电脑…", cs: "Restartovat počítač…", es: "Reiniciar el equipo…", de: "Computer neu starten…", fr: "Redémarrer l’ordinateur…", tr: "Bilgisayarı yeniden başlat…", tw: "重新啟動電腦…", ko: "컴퓨터 다시 시작…", uk: "Перезавантажити комп’ютер…", pl: "Zrestartuj komputer…").into(),
+            t!("Если рабочий стол чёрный после обновления", "If the desktop is black after an update", ar: "إذا كانت سطح المكتب سوداء بعد التحديث", ja: "更新後にデスクトップが真っ黒な場合", pt: "Se a área de trabalho ficar preta após a atualização", zh: "如果更新后桌面黑屏", cs: "Pokud je po aktualizaci plocha černá", es: "Si el escritorio queda negro tras actualizar", de: "Wenn der Desktop nach einem Update schwarz ist", fr: "Si le bureau est noir après une mise à jour", tr: "Güncellemeden sonra masaüstü siyahsa", tw: "如果更新後桌面黑屏", ko: "업데이트 후 바탕 화면이 검은색이라면", uk: "Якщо робочий стіл чорний після оновлення", pl: "Jeśli pulpit jest czarny po aktualizacji").into(),
+            Cmd::RestartComputer,
+        ));
+    }
 
     rows.push(head(if stale_count > 0 {
         tr!("rust_settings.installed_components_click_an_app_to_res")

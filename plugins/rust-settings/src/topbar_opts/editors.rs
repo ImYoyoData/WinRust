@@ -4,7 +4,7 @@ use super::{FLAGS, appdata_dir, read_opt, reload_topbar, write_opt};
 use crate::*;
 use winrust_common::style as st;
 
-const DIM_STRENGTHS: [u32; 6] = [40, 50, 60, 70, 80, 90];
+const DIM_STRENGTHS: [u32; 9] = [15, 20, 30, 40, 50, 60, 70, 80, 90];
 const DIM_DELAYS: [u32; 5] = [1, 300, 0, 1500, 3000];
 pub(super) const ISLAND_OPACITY_FILE: &str = "topbar-island-opacity.txt";
 pub(super) const ISLAND_SIZE_FILE: &str = "topbar-island-size.txt";

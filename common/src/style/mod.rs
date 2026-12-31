@@ -93,9 +93,10 @@ pub enum Style {
     Sakura,     // blush pink, light, with soft glows
     Lagoon,     // deep turquoise, dark, with soft glows
     Caelestia,  // a side bar on the left inside a rounded screen frame, coloured from the wallpaper
+    MacOs,      // macOS: light vibrancy, the system blue accent and Inter type
 }
 
-pub const ALL: [Style; 15] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Caelestia];
+pub const ALL: [Style; 16] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Caelestia, Style::MacOs];
 
 impl Style {
     pub fn name(self) -> &'static str {
@@ -115,6 +116,7 @@ impl Style {
             Style::Win11Light => "win11-light",
             Style::Win11Dark => "win11-dark",
             Style::Mac => "oxid",
+            Style::MacOs => "macos",
         }
     }
     /// The name the user sees.
@@ -132,6 +134,7 @@ impl Style {
             Style::Win11Light => tr!("common_lib.windows_11_light"),
             Style::Win11Dark => tr!("common_lib.windows_11_dark"),
             Style::Mac => "Oxid",
+            Style::MacOs => "macOS",
             Style::Caelestia => "Caelestia",
             Style::Sakura => tr!("common_lib.sakura"),
             Style::Lagoon => tr!("common_lib.lagoon"),
@@ -139,9 +142,6 @@ impl Style {
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.
     pub fn parse(s: &str) -> Style {
-        if s.trim().eq_ignore_ascii_case("macos") {
-            return Style::Mac; // what Oxid was called before it had a name
-        }
         ALL.into_iter().find(|v| v.name().eq_ignore_ascii_case(s.trim())).unwrap_or(Style::Normal)
     }
     /// Square corners everywhere: the user's choice, else the style's own.
@@ -174,7 +174,7 @@ impl Style {
     }
     /// Dark text on a light background.
     pub fn light(self) -> bool {
-        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura) || (self == Style::Mac && mac_light()) || (self == Style::Caelestia && scheme::light())
+        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura | Style::MacOs) || (self == Style::Mac && mac_light()) || (self == Style::Caelestia && scheme::light())
     }
 }
 
@@ -333,11 +333,14 @@ mod tests {
     #[test]
     fn oxid_is_a_beta_style_with_a_legacy_alias() {
         assert_eq!(Style::parse(" Oxid "), Style::Mac);
-        assert_eq!(Style::parse("MACOS"), Style::Mac);
         assert_eq!(Style::Mac.name(), "oxid");
         assert!(Style::Mac.beta());
         let index = ALL.iter().position(|&s| s == Style::Mac).unwrap();
         assert_eq!(PALS[index].accent, rgb(10, 132, 255));
+        assert_eq!(Style::parse("MACOS"), Style::MacOs);
+        assert_eq!(Style::MacOs.name(), "macos");
+        assert_eq!(Style::MacOs.title(), "macOS");
+        assert!(Style::MacOs.light() && !Style::MacOs.beta());
     }
 
     #[test]

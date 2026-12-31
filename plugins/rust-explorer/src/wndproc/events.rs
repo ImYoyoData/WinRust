@@ -202,6 +202,11 @@ pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
                 return Some(0);
             }
             9 => { KillTimer(h, 9); desk::check_live(h, ST.with_borrow(|st| st.list)); return Some(0); }
+            w if w == fences::PROMPT_TIMER => {
+                KillTimer(h, w);
+                fences::prompt_once(h);
+                return Some(0);
+            }
             w if w == classic::TIMER => { if !classic::tick() { KillTimer(h, classic::TIMER); } return Some(0); }
             7 => {
                 follow_wallpaper(h);

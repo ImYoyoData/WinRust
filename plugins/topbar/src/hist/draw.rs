@@ -77,7 +77,7 @@ pub(super) unsafe fn paint(hw: HWND) {
     let f_glyph = mk_font(13, FW_NORMAL as i32, ico);
     let f_glyph_lg = mk_font(16, FW_NORMAL as i32, ico);
 
-    let (scroll, sel, hover, query, cats, filter, drag, cat_edit) = PANEL.with_borrow(|st| st.as_ref().map_or((0, 0, None, String::new(), Vec::new(), None, None, None), |s| (s.scroll, s.sel, s.hover, s.query.clone(), s.categories.clone(), s.filter.clone(), s.drag, s.cat_edit.clone())));
+    let (scroll, side_scroll, sel, hover, query, cats, filter, drag, cat_edit) = PANEL.with_borrow(|st| st.as_ref().map_or((0, 0, 0, None, String::new(), Vec::new(), None, None, None), |s| (s.scroll, s.side_scroll, s.sel, s.hover, s.query.clone(), s.categories.clone(), s.filter.clone(), s.drag, s.cat_edit.clone())));
     let head = head_h(cats.len());
 
     // Top drag pill handle (matches Windows 11 clipboard flyout).
@@ -91,13 +91,18 @@ pub(super) unsafe fn paint(hw: HWND) {
     SelectObject(dc, f_glyph);
     crate::text(dc, "\u{E711}", close_rc, if hover == Some(Hit::Close) { p.text } else { p.dim }, DT_CENTER);
 
-    // Header row: Clipboard icon + title on left, "Clear all" flush with card right edge. While a search is typed
-    // (#3397) its text stands where the title is, under a magnifier.
+    // Header row: recent clipboard icon + title on the left, pinned-column caption over the side column.
+    // While a search is typed (#3397) its text stands where the title is, under a magnifier.
     SelectObject(dc, f_glyph_lg);
     crate::text(dc, if query.is_empty() { "\u{E77F}" } else { "\u{E721}" }, rc(PAD_X, 30, PAD_X + 22, 56), p.accent, DT_CENTER);
     SelectObject(dc, f_title);
     let title = winrust_common::t!("Буфер обмена", "Clipboard", ar: "الحافظة", ja: "クリップボード", pt: "Área de transferência", zh: "剪贴板", es: "Portapapeles", de: "Zwischenablage", fr: "Presse-papiers", tr: "Pano", tw: "剪貼簿", uk: "Буфер обміну", pl: "Schowek");
-    crate::text(dc, if query.is_empty() { title } else { &query }, rc(PAD_X + 26, 30, PANEL_W - PAD_X - 96, 56), p.text, DT_LEFT | DT_END_ELLIPSIS);
+    crate::text(dc, if query.is_empty() { title } else { &query }, rc(PAD_X + 26, 30, MAIN_X1 - 96, 56), p.text, DT_LEFT | DT_END_ELLIPSIS);
+    SelectObject(dc, f_glyph);
+    crate::text(dc, "\u{E840}", rc(SIDE_X0, 30, SIDE_X0 + 22, 56), p.accent, DT_CENTER);
+    SelectObject(dc, f_title);
+    let pinned_title = winrust_common::t!("Закреплённые", "Pinned", ar: "المثبتة", ja: "ピン留め", pt: "Fixados", zh: "置顶", es: "Fijados", de: "Angeheftet", fr: "Épinglés", tr: "Sabitlenenler", tw: "置頂", uk: "Закріплені", pl: "Przypięte");
+    crate::text(dc, pinned_title, rc(SIDE_X0 + 26, 30, SIDE_X1, 56), p.text, DT_LEFT | DT_END_ELLIPSIS);
 
     search::with_view(|v| {
         // Pinned-category filter chips sit under the header; the selected one is filled with the accent colour.
@@ -148,132 +153,150 @@ pub(super) unsafe fn paint(hw: HWND) {
             return;
         }
 
-        // Clip card list strictly below the header so scrolling never bleeds over the title.
         let view_top = crate::sc(head);
         let view_bot = h - crate::sc(6);
         let saved = SaveDC(dc);
         IntersectClipRect(dc, 0, view_top, w, view_bot);
 
-        for (i, (top, bottom)) in card_spans(v).into_iter().enumerate() {
-        let (card, rem_rc, pin_rc, lock_rc) = card_rects(top, bottom, scroll, head);
-            if card.bottom <= view_top || card.top >= view_bot {
-                continue;
-            }
-            let entry = &v[i];
-            let is_sel = i == sel;
-            let is_hot = matches!(hover, Some(Hit::Card(j) | Hit::Remove(j) | Hit::Pin(j) | Hit::Protect(j) | Hit::Category(j)) if j == i);
-            let bg_c = if is_hot { card_hover } else { card_bg };
-            let (b_col, b_px) = if is_sel { (p.accent, crate::sc(2).max(2)) } else { (card_edge, 1) };
-            draw_card_border(dc, card, bg_c, b_col, b_px, crate::sc(10));
-
-            let cat_rc = category_rect(card, entry.pinned);
-            let content_r = RECT {
-                left: card.left + crate::sc(12),
-                top: card.top + crate::sc(9),
-            right: lock_rc.left - crate::sc(8),
-                bottom: card.bottom - crate::sc(9) - if cat_rc.is_some() { crate::sc(20) } else { 0 },
-            };
-            match &entry.content {
-                Content::Text(s) => {
-                    SelectObject(dc, f_body);
-                    winrust_common::dwrite::draw_text(dc, &preview_text(s), content_r, p.text, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
-                }
-                Content::Files(f) => {
-                    // a file glyph, the name (and how many more), the folder under it; dim when the file is gone
-                    let (ink, gone) = if files::gone(f) { (p.dim, true) } else { (p.text, false) };
-                    SelectObject(dc, f_glyph_lg);
-                    crate::text(dc, "\u{E8A5}", RECT { right: content_r.left + crate::sc(22), bottom: content_r.top + crate::sc(24), ..content_r }, if gone { p.dim } else { p.accent }, DT_CENTER);
-                    let lines = RECT { left: content_r.left + crate::sc(30), ..content_r };
-                    SelectObject(dc, f_body);
-                    winrust_common::dwrite::draw_text(dc, &files::title(f), RECT { bottom: lines.top + crate::sc(24), ..lines }, ink, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-                    SelectObject(dc, f_small);
-                    winrust_common::dwrite::draw_text(dc, files::folder(f), RECT { top: lines.top + crate::sc(26), ..lines }, p.dim, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_PATH_ELLIPSIS | DT_NOPREFIX);
-                }
-                Content::Image { thumb, w: iw, h: ih, .. } => {
-                    let img_area = RECT { bottom: content_r.bottom - crate::sc(16), ..content_r };
-                    draw_dib_preview(dc, thumb, *iw, *ih, img_area);
-                    SelectObject(dc, f_small);
-                    let dim_rc = RECT { top: content_r.bottom - crate::sc(15), ..content_r };
-                    let tag = winrust_common::t!("Изображение", "Image", ar: "صورة", ja: "画像", pt: "Imagem", zh: "图片", es: "Imagen", de: "Bild", fr: "Image", tr: "Görsel", tw: "圖片", uk: "Зображення", pl: "Obraz");
-                    crate::text(dc, &format!("{tag} · {iw}×{ih}"), dim_rc, p.dim, DT_LEFT);
-                }
-            }
-
-            if let Some(cat_rc) = cat_rc {
-                let hist_idx = search::real(i).unwrap_or(i);
-                let editing = cat_edit.as_ref().is_some_and(|ed| ed.idx == hist_idx);
-                let cat_hot = hover == Some(Hit::Category(i));
-                if editing {
-                    crate::fill(dc, cat_rc, crate::mix(bg_c, p.accent, 0.16), crate::sc(6));
-                    draw_card_border(dc, cat_rc, crate::mix(bg_c, p.accent, 0.10), p.accent, crate::sc(2).max(2), crate::sc(6));
-                } else if cat_hot {
-                    crate::fill(dc, cat_rc, crate::mix(bg_c, p.text, 0.08), crate::sc(6));
-                }
+        let paint_column = |pinned: bool, col_scroll: i32| {
+            let spans = column_spans(v, pinned);
+            let (x0, x1) = pane_x(pinned);
+            if spans.is_empty() {
                 SelectObject(dc, f_small);
-                let shown_cat = if editing {
-                    format!("{}\u{258F}", cat_edit.as_ref().map_or("", |e| e.text.as_str()))
-                } else if entry.category.is_empty() {
-                    winrust_common::t!("＋ 分类", "＋ Category", zh: "＋ 分类", tw: "＋ 分類", ja: "＋ カテゴリ", es: "＋ Categoría", de: "＋ Kategorie", fr: "＋ Catégorie", pt: "＋ Categoria").to_string()
+                let hint = if pinned {
+                    winrust_common::t!("Здесь появятся закреплённые записи", "Pinned entries appear here", ar: "ستظهر العناصر المثبتة هنا", ja: "ピン留めした項目がここに表示されます", pt: "Os itens fixados aparecem aqui", zh: "置顶的内容会显示在这里", es: "Las entradas fijadas aparecen aquí", de: "Angeheftete Einträge erscheinen hier", fr: "Les éléments épinglés apparaissent ici", tr: "Sabitlenen öğeler burada görünür", tw: "置頂的內容會顯示在這裡", uk: "Закріплені записи з’являться тут", pl: "Przypięte wpisy pojawią się tutaj")
                 } else {
-                    format!("\u{E8EC} {}", entry.category)
+                    winrust_common::t!("Нет недавних записей", "No recent entries", ar: "لا توجد عناصر حديثة", ja: "最近の履歴はありません", pt: "Nenhum item recente", zh: "暂无最近记录", es: "Sin entradas recientes", de: "Keine neueren Einträge", fr: "Aucun élément récent", tr: "Yakın zamanda kayıt yok", tw: "尚無最近記錄", uk: "Немає недавніх записів", pl: "Brak ostatnich wpisów")
                 };
-                crate::text(dc, &shown_cat, RECT { left: cat_rc.left + crate::sc(6), right: cat_rc.right - crate::sc(4), ..cat_rc }, if editing || cat_hot { p.text } else { p.dim }, DT_LEFT);
+                crate::text(dc, hint, rc(x0 + 6, head + 18, x1 - 6, head + 48), p.dim, DT_CENTER | DT_END_ELLIPSIS);
+                return;
             }
+            for (i, top, bottom) in spans {
+                let (card, rem_rc, pin_rc, lock_rc) = card_rects_in(x0, x1, top, bottom, col_scroll, head);
+                if card.bottom <= view_top || card.top >= view_bot {
+                    continue;
+                }
+                let entry = &v[i];
+                let is_sel = i == sel;
+                let is_hot = matches!(hover, Some(Hit::Card(j) | Hit::Remove(j) | Hit::Pin(j) | Hit::Protect(j) | Hit::Category(j)) if j == i);
+                let bg_c = if is_hot { card_hover } else { card_bg };
+                let (b_col, b_px) = if is_sel { (p.accent, crate::sc(2).max(2)) } else { (card_edge, 1) };
+                draw_card_border(dc, card, bg_c, b_col, b_px, crate::sc(10));
 
-            // Right-column action buttons: Remove (×) on top, Pin on bottom (matching Win11 layout).
-            let rem_hot = hover == Some(Hit::Remove(i));
-            if rem_hot {
-                crate::fill(dc, rem_rc, crate::mix(bg_c, crate::BAD, 0.22), crate::sc(6));
+                let cat_rc = category_rect(card, entry.pinned);
+                let content_r = RECT {
+                    left: card.left + crate::sc(12),
+                    top: card.top + crate::sc(9),
+                    right: lock_rc.left - crate::sc(8),
+                    bottom: card.bottom - crate::sc(9) - if cat_rc.is_some() { crate::sc(20) } else { 0 },
+                };
+                match &entry.content {
+                    Content::Text(s) => {
+                        SelectObject(dc, f_body);
+                        winrust_common::dwrite::draw_text(dc, &preview_text(s), content_r, p.text, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
+                    }
+                    Content::Files(f) => {
+                        // a file glyph, the name (and how many more), the folder under it; dim when the file is gone
+                        let (ink, gone) = if files::gone(f) { (p.dim, true) } else { (p.text, false) };
+                        SelectObject(dc, f_glyph_lg);
+                        crate::text(dc, "\u{E8A5}", RECT { right: content_r.left + crate::sc(22), bottom: content_r.top + crate::sc(24), ..content_r }, if gone { p.dim } else { p.accent }, DT_CENTER);
+                        let lines = RECT { left: content_r.left + crate::sc(30), ..content_r };
+                        SelectObject(dc, f_body);
+                        winrust_common::dwrite::draw_text(dc, &files::title(f), RECT { bottom: lines.top + crate::sc(24), ..lines }, ink, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                        SelectObject(dc, f_small);
+                        winrust_common::dwrite::draw_text(dc, files::folder(f), RECT { top: lines.top + crate::sc(26), ..lines }, p.dim, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_PATH_ELLIPSIS | DT_NOPREFIX);
+                    }
+                    Content::Image { thumb, w: iw, h: ih, .. } => {
+                        let img_area = RECT { bottom: content_r.bottom - crate::sc(16), ..content_r };
+                        draw_dib_preview(dc, thumb, *iw, *ih, img_area);
+                        SelectObject(dc, f_small);
+                        let dim_rc = RECT { top: content_r.bottom - crate::sc(15), ..content_r };
+                        let tag = winrust_common::t!("Изображение", "Image", ar: "صورة", ja: "画像", pt: "Imagem", zh: "图片", es: "Imagen", de: "Bild", fr: "Image", tr: "Görsel", tw: "圖片", uk: "Зображення", pl: "Obraz");
+                        crate::text(dc, &format!("{tag} · {iw}×{ih}"), dim_rc, p.dim, DT_LEFT);
+                    }
+                }
+
+                if let Some(cat_rc) = cat_rc {
+                    let hist_idx = search::real(i).unwrap_or(i);
+                    let editing = cat_edit.as_ref().is_some_and(|ed| ed.idx == hist_idx);
+                    let cat_hot = hover == Some(Hit::Category(i));
+                    if editing {
+                        crate::fill(dc, cat_rc, crate::mix(bg_c, p.accent, 0.16), crate::sc(6));
+                        draw_card_border(dc, cat_rc, crate::mix(bg_c, p.accent, 0.10), p.accent, crate::sc(2).max(2), crate::sc(6));
+                    } else if cat_hot {
+                        crate::fill(dc, cat_rc, crate::mix(bg_c, p.text, 0.08), crate::sc(6));
+                    }
+                    SelectObject(dc, f_small);
+                    let shown_cat = if editing {
+                        format!("{}\u{258F}", cat_edit.as_ref().map_or("", |e| e.text.as_str()))
+                    } else if entry.category.is_empty() {
+                        winrust_common::t!("＋ 分类", "＋ Category", zh: "＋ 分类", tw: "＋ 分類", ja: "＋ カテゴリ", es: "＋ Categoría", de: "＋ Kategorie", fr: "＋ Catégorie", pt: "＋ Categoria").to_string()
+                    } else {
+                        format!("\u{E8EC} {}", entry.category)
+                    };
+                    crate::text(dc, &shown_cat, RECT { left: cat_rc.left + crate::sc(6), right: cat_rc.right - crate::sc(4), ..cat_rc }, if editing || cat_hot { p.text } else { p.dim }, DT_LEFT | DT_END_ELLIPSIS);
+                }
+
+                // Right-column action buttons: Remove (×) on top, Pin on bottom (matching Win11 layout).
+                let rem_hot = hover == Some(Hit::Remove(i));
+                if rem_hot {
+                    crate::fill(dc, rem_rc, crate::mix(bg_c, crate::BAD, 0.22), crate::sc(6));
+                }
+                SelectObject(dc, f_glyph);
+                crate::text(dc, "\u{E711}", rem_rc, if rem_hot { crate::BAD } else { p.dim }, DT_CENTER);
+
+                let pin_hot = hover == Some(Hit::Pin(i));
+                if entry.pinned {
+                    crate::fill(dc, pin_rc, crate::mix(bg_c, p.accent, if pin_hot { 0.28 } else { 0.16 }), crate::sc(6));
+                } else if pin_hot {
+                    crate::fill(dc, pin_rc, crate::mix(bg_c, p.text, 0.10), crate::sc(6));
+                }
+                // \u{E718} = Pin (angled), \u{E840} = Pinned (solid/upright) in Segoe MDL2 / Fluent Icons.
+                crate::text(dc, if entry.pinned { "\u{E840}" } else { "\u{E718}" }, pin_rc, if entry.pinned { p.accent } else if pin_hot { p.text } else { p.dim }, DT_CENTER);
+                let lock_hot = hover == Some(Hit::Protect(i));
+                if entry.protected || lock_hot {
+                    crate::fill(dc, lock_rc, crate::mix(bg_c, p.accent, if lock_hot { 0.28 } else { 0.16 }), crate::sc(6));
+                }
+                let lock = if entry.protected { "\u{E72E}" } else { "\u{E785}" };
+                crate::text(dc, lock, lock_rc, if entry.protected { p.accent } else { p.dim }, DT_CENTER);
+                if lock_hot || pin_hot {
+                    let label = if lock_hot {
+                        winrust_common::t!("Защита от очистки", "Keep on clear", ar: "الاحتفاظ عند المسح", zh: "防清空，保留原位", tw: "清除時保留", ja: "クリア時に残す", pt: "Manter ao limpar", cs: "Ponechat při vymazání", es: "Conservar al borrar", de: "Beim Leeren behalten", fr: "Garder à l’effacement", tr: "Temizlerken koru", ko: "지울 때 유지", uk: "Захист від очищення", pl: "Zachowaj przy czyszczeniu")
+                    } else {
+                        winrust_common::t!("Закрепить вверху", "Pin to top", ar: "التثبيت في الأعلى", zh: "置顶并防清空", tw: "置頂並保留", ja: "先頭に固定", pt: "Fixar no topo", cs: "Připnout nahoru", es: "Fijar arriba", de: "Oben anheften", fr: "Épingler en haut", tr: "Üste sabitle", ko: "맨 위에 고정", uk: "Закріпити вгорі", pl: "Przypnij na górze")
+                    };
+                    let hint = RECT { left: content_r.left, right: content_r.right, ..lock_rc };
+                    winrust_common::dwrite::flush_text_frame();
+                    crate::fill(dc, hint, p.text, crate::sc(6));
+                    SelectObject(dc, f_small);
+                    crate::text(dc, label, hint, bg_c, DT_CENTER);
+                }
             }
-            SelectObject(dc, f_glyph);
-            crate::text(dc, "\u{E711}", rem_rc, if rem_hot { crate::BAD } else { p.dim }, DT_CENTER);
+        };
+        paint_column(false, scroll);
+        paint_column(true, side_scroll);
 
-            let pin_hot = hover == Some(Hit::Pin(i));
-            if entry.pinned {
-                crate::fill(dc, pin_rc, crate::mix(bg_c, p.accent, if pin_hot { 0.28 } else { 0.16 }), crate::sc(6));
-            } else if pin_hot {
-                crate::fill(dc, pin_rc, crate::mix(bg_c, p.text, 0.10), crate::sc(6));
-            }
-            // \u{E718} = Pin (angled), \u{E840} = Pinned (solid/upright) in Segoe MDL2 / Fluent Icons.
-            crate::text(dc, if entry.pinned { "\u{E840}" } else { "\u{E718}" }, pin_rc, if entry.pinned { p.accent } else if pin_hot { p.text } else { p.dim }, DT_CENTER);
-        let lock_hot = hover == Some(Hit::Protect(i));
-        if entry.protected || lock_hot {
-            crate::fill(dc, lock_rc, crate::mix(bg_c, p.accent, if lock_hot { 0.28 } else { 0.16 }), crate::sc(6));
-        }
-        let lock = if entry.protected { "\u{E72E}" } else { "\u{E785}" };
-        crate::text(dc, lock, lock_rc, if entry.protected { p.accent } else { p.dim }, DT_CENTER);
-        if lock_hot || pin_hot {
-            let label = if lock_hot {
-                winrust_common::t!("Защита от очистки", "Keep on clear", ar: "الاحتفاظ عند المسح", zh: "防清空，保留原位", tw: "清除時保留", ja: "クリア時に残す", pt: "Manter ao limpar", cs: "Ponechat při vymazání", es: "Conservar al borrar", de: "Beim Leeren behalten", fr: "Garder à l’effacement", tr: "Temizlerken koru", ko: "지울 때 유지", uk: "Захист від очищення", pl: "Zachowaj przy czyszczeniu")
-            } else {
-                winrust_common::t!("Закрепить вверху", "Pin to top", ar: "التثبيت في الأعلى", zh: "置顶并防清空", tw: "置頂並保留", ja: "先頭に固定", pt: "Fixar no topo", cs: "Připnout nahoru", es: "Fijar arriba", de: "Oben anheften", fr: "Épingler en haut", tr: "Üste sabitle", ko: "맨 위에 고정", uk: "Закріпити вгорі", pl: "Przypnij na górze")
-            };
-            let hint = RECT { left: content_r.left, right: content_r.right, ..lock_rc };
-            winrust_common::dwrite::flush_text_frame();
-            crate::fill(dc, hint, p.text, crate::sc(6));
-            SelectObject(dc, f_small);
-            crate::text(dc, label, hint, bg_c, DT_CENTER);
-        }
-        }
-
-        // Insertion line while a pinned card is dragged to a new place.
+        // Insertion line while a pinned card is dragged within the side column.
         if let Some(d) = drag.filter(|d| d.moved) {
-            let pos = pinned_drop_pos(v, scroll, head, d.cur_y);
-            if let Some(y) = pinned_drop_line(v, scroll, head, pos) {
-                let line = RECT { left: crate::sc(PAD_X), top: y - crate::sc(1).max(1), right: w - crate::sc(PAD_X), bottom: y + crate::sc(1).max(1) };
+            let pos = pinned_drop_pos(v, side_scroll, head, d.cur_y);
+            if let Some(y) = pinned_drop_line(v, side_scroll, head, pos) {
+                let line = RECT { left: crate::sc(SIDE_X0), top: y - crate::sc(1).max(1), right: crate::sc(SIDE_X1), bottom: y + crate::sc(1).max(1) };
                 crate::fill(dc, line, p.accent, crate::sc(1));
             }
         }
 
-        // Subtle scrollbar thumb when content exceeds viewport.
-        let ms = max_scroll(v, panel_h, head);
-        if ms > 0 {
-            let (content_h, _) = content_and_panel_h(v, head);
-            let track_t = view_top + crate::sc(4);
-            let track_h = (view_bot - track_t - crate::sc(4)).max(1);
+        // Subtle scrollbar thumbs for each column when its content exceeds the viewport.
+        let view_h = (panel_h - head).max(1);
+        let track_t = view_top + crate::sc(4);
+        let track_h = (view_bot - track_t - crate::sc(4)).max(1);
+        for (pinned, col_scroll) in [(false, scroll), (true, side_scroll)] {
+            let ms = if pinned { max_side_scroll(v, panel_h, head) } else { max_scroll(v, panel_h, head) };
+            if ms <= 0 { continue; }
+            let content_h = ms + view_h;
+            let (_, x1) = pane_x(pinned);
             let thumb_h = ((track_h as f32 * (panel_h - head) as f32 / content_h.max(1) as f32) as i32).clamp(crate::sc(24), track_h);
-            let thumb_y = track_t + ((track_h - thumb_h) as f32 * (scroll as f32 / ms as f32)) as i32;
-            let bar_rc = RECT { left: w - crate::sc(6), top: thumb_y, right: w - crate::sc(3), bottom: thumb_y + thumb_h };
+            let thumb_y = track_t + ((track_h - thumb_h) as f32 * (col_scroll as f32 / ms as f32)) as i32;
+            let bar_rc = RECT { left: crate::sc(x1) - crate::sc(5), top: thumb_y, right: crate::sc(x1) - crate::sc(2), bottom: thumb_y + thumb_h };
             crate::fill(dc, bar_rc, crate::mix(bg, p.dim, 0.55), crate::sc(3));
         }
 
@@ -290,4 +313,3 @@ pub(super) unsafe fn paint(hw: HWND) {
     DeleteDC(dc);
     EndPaint(hw, &ps);
 }
-

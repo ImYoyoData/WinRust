@@ -22,11 +22,11 @@ pub(super) fn vert() -> bool {
 /// option on (the bar then floats over windows that keep the whole screen), or otherwise only when autohide and the
 /// option are on.
 pub(super) fn floats(s: Style, side: i18n::style::Side, autohide: bool, enabled: bool, float_dock: bool) -> bool {
-    side == i18n::style::Side::Bottom && (matches!(s, Style::Dock | Style::Mac) || float_dock || (autohide && enabled))
+    side == i18n::style::Side::Bottom && (matches!(s, Style::Dock | Style::Mac | Style::MacOs) || float_dock || (autohide && enabled))
 }
 
 pub(super) fn floating_bar() -> bool {
-    !matches!(style(), Style::Dock | Style::Mac) && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
+    !matches!(style(), Style::Dock | Style::Mac | Style::MacOs) && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
 }
 
 /// The floating dock (a pill in the middle of the bottom edge); the macOS style is a dock too.

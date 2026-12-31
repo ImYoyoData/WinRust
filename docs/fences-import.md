@@ -18,6 +18,18 @@ over WinRust's desktop; desktop icons show up on their own. Choose one of:
 - **Switch to WinRust fences:** convert the Coodesker layout to the format below and import it.
   Coodesker can then be closed.
 
+## Tencent DeskGo (腾讯桌面整理)
+
+`%APPDATA%\Tencent\DeskGo\FencesDataFile.dat` is read directly. Its boxes become one fence each
+(sheet title = box name, expanded rectangle, only items that still exist on the user or public
+desktop, in DeskGo order). The unnamed full-screen root box, `Box_ai_cloud`, virtual items such
+as the Recycle Bin and items missing from the desktop are skipped.
+
+- On the first desktop start with that file present, WinRust asks once whether to import it.
+- The desktop background menu shows **Import from Tencent DeskGo** while the file exists.
+- `rust-explorer.exe --import-fences <FencesDataFile.dat> --preview` previews it from a terminal;
+  a real command-line import still requires the WinRust desktop to be stopped.
+
 ## Text format
 
 Tab-separated lines, UTF-8 (`\t` is a tab; comments starting with `#` and blank lines are

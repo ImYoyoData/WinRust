@@ -185,8 +185,8 @@ pub(crate) fn bar_menu_label(i: crate::barmenu::Item, op: u8) -> String {
 pub(crate) fn available(i: crate::barmenu::Item) -> bool {
     use crate::barmenu::Item as B;
     match i {
-        // Oxid's own settings (a program next to the bar), an item of the same menu on the macOS style
-        B::Oxid => std::env::current_exe().ok().map(|p| p.with_file_name("oxid-settings.exe")).is_some_and(|p| p.exists()) && crate::mac(),
+        // Oxid's own settings (a program next to the bar): offered whenever it is installed, also outside Oxid
+        B::Oxid => std::env::current_exe().ok().map(|p| p.with_file_name("oxid-settings.exe")).is_some_and(|p| p.exists()),
         B::Purge => crate::purge_installed(),
         B::Opacity => !crate::mac(),
         B::QuickSettings => crate::opt(Opt::NoNet) != 0 && crate::opt(Opt::NoSound) != 0,

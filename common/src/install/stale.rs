@@ -121,6 +121,7 @@ pub fn restart_stale_component(
     let procs = running_exe_snapshot();
     let mut killed_any = false;
     let mut need_overlay = false;
+    let mut need_direct_shell = false;
     let mut need_rs_search = false;
     let mut relaunch: Vec<(PathBuf, Option<&'static str>)> = vec![];
     let mut night_light = None;
@@ -144,6 +145,9 @@ pub fn restart_stale_component(
         }
         for (pid, p, _) in &procs {
             if stale_pids.contains(pid) && matches_exe_or_old(p, &target) {
+                if target.ends_with(r"\rs-shell.exe") && !crate::proc::cmdline(*pid).is_some_and(|c| c.to_ascii_lowercase().contains("--overlay")) {
+                    need_direct_shell = true; // Winlogon\Shell launches rs-shell directly; restarting it with --overlay refuses to run
+                }
                 crate::proc::kill(*pid);
                 killed_any = true;
             }
@@ -181,8 +185,15 @@ pub fn restart_stale_component(
         let pf = PathBuf::from(crate::launch::program_files_dir());
         let sh = pf.join(r"rust-explorer\rs-shell.exe");
         // Prefer starting rs-shell directly with the desktop user's normal token: `explorer.exe <shortcut>`
-        // shows error -2147219195 when Explorer is replaced by WinRust.
-        if !(sh.is_file() && crate::launch::executable_args(&sh, &["--overlay"])) {
+        // shows error -2147219195 when Explorer is replaced by WinRust. Direct-shell sessions must start without
+        // args (`--overlay` refuses to run when HKCU\...\Winlogon\Shell names rs-shell), and an overlay session
+        // gets --force so a newly written Shell value cannot stop the desktop from coming back in this session.
+        let started = if need_direct_shell {
+            sh.is_file() && crate::launch::session_user_args(&sh, &[])
+        } else {
+            sh.is_file() && crate::launch::executable_args(&sh, &["--overlay", "--force"])
+        };
+        if !started {
             let pd = crate::launch::program_data_dir();
             let lnk = PathBuf::from(pd).join(r"plugin-launcher\rs-overlay.lnk");
             if lnk.is_file() {

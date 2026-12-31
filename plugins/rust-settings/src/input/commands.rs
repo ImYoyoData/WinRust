@@ -239,6 +239,29 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     Cmd::WinRustDevInstallSigned(sha, rid) => install_signed_dev(sha, rid),
                     Cmd::WinRustDevInstallUnsigned => install_unsigned_dev(hwnd),
                     Cmd::WinRustDevReturnStable => toggle_dev_channel(hwnd),
+                    Cmd::OpenOxidSettings => match look::oxid::oxid_settings_exe() {
+                        Some(exe) => {
+                            if !winrust_common::launch::executable_args(&exe, &[]) {
+                                say(t!("Не удалось открыть настройки Oxid", "Could not open Oxid settings", ar: "تعذر فتح إعدادات Oxid", ja: "Oxid の設定を開けませんでした", pt: "Não foi possível abrir as configurações do Oxid", zh: "无法打开 Oxid 设置", cs: "Nepodařilo se otevřít nastavení Oxid", es: "No se pudo abrir la configuración de Oxid", de: "Oxid-Einstellungen konnten nicht geöffnet werden", fr: "Impossible d’ouvrir les paramètres d’Oxid", tr: "Oxid ayarları açılamadı", tw: "無法開啟 Oxid 設定", ko: "Oxid 설정을 열 수 없습니다", uk: "Не вдалося відкрити налаштування Oxid", pl: "Nie można otworzyć ustawień Oxid").into());
+                            }
+                        }
+                        None => say(t!("oxid-settings.exe не установлен", "oxid-settings.exe is not installed", ar: "oxid-settings.exe غير مثبت", ja: "oxid-settings.exe がインストールされていません", pt: "oxid-settings.exe não está instalado", zh: "未安装 oxid-settings.exe", cs: "oxid-settings.exe není nainstalován", es: "oxid-settings.exe no está instalado", de: "oxid-settings.exe ist nicht installiert", fr: "oxid-settings.exe n’est pas installé", tr: "oxid-settings.exe yüklü değil", tw: "未安裝 oxid-settings.exe", ko: "oxid-settings.exe가 설치되어 있지 않습니다", uk: "oxid-settings.exe не встановлено", pl: "oxid-settings.exe nie jest zainstalowany").into()),
+                    },
+                    Cmd::OpenUrl(url) => {
+                        if !winrust_common::launch::url(&url) {
+                            say(t!("Не удалось открыть ссылку в браузере", "Could not open the link in the browser", ar: "تعذر فتح الرابط في المتصفح", ja: "ブラウザーでリンクを開けませんでした", pt: "Não foi possível abrir o link no navegador", zh: "无法在浏览器中打开链接", cs: "Odkaz se nepodařilo otevřít v prohlížeči", es: "No se pudo abrir el enlace en el navegador", de: "Der Link konnte nicht im Browser geöffnet werden", fr: "Impossible d’ouvrir le lien dans le navigateur", tr: "Bağlantı tarayıcıda açılamadı", tw: "無法在瀏覽器中開啟連結", ko: "브라우저에서 링크를 열 수 없습니다", uk: "Не вдалося відкрити посилання у браузері", pl: "Nie można otworzyć linku w przeglądarce").into());
+                        }
+                    }
+                    Cmd::RestartComputer => {
+                        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONQUESTION, MB_OKCANCEL, MessageBoxW};
+                        let text = t!("Перезагрузить компьютер сейчас?", "Restart the computer now?", ar: "إعادة تشغيل الكمبيوتر الآن؟", ja: "今すぐコンピューターを再起動しますか？", pt: "Reiniciar o computador agora?", zh: "立即重启电脑吗？", cs: "Restartovat počítač nyní?", es: "¿Reiniciar el equipo ahora?", de: "Den Computer jetzt neu starten?", fr: "Redémarrer l’ordinateur maintenant ?", tr: "Bilgisayar şimdi yeniden başlatılsın mı?", tw: "立即重新啟動電腦嗎？", ko: "지금 컴퓨터를 다시 시작할까요?", uk: "Перезавантажити комп’ютер зараз?", pl: "Zrestartować komputer teraz?");
+                        let answer = MessageBoxW(hwnd, wide(text).as_ptr(), wide("WinRust").as_ptr(), MB_OKCANCEL | MB_ICONQUESTION);
+                        if answer == 1 {
+                            if let Err(e) = winrust_common::power::Action::Restart.run() {
+                                say(e.to_string());
+                            }
+                        }
+                    }
                     Cmd::Check => {
                         wu::check(ping);
                         ping();

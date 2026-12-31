@@ -155,7 +155,7 @@ fn desktop_dirs_unreadable() -> String {
       pl: "Nie można odczytać ani folderu pulpitu użytkownika, ani folderu publicznego").to_string()
 }
 
-fn desktop_names() -> Result<Vec<String>, String> {
+pub(crate) fn desktop_names() -> Result<Vec<String>, String> {
     let dirs = sh::desktop_dirs();
     if dirs.is_empty() { return Err(desktop_names_unavailable()); }
     let mut names = Vec::new();
@@ -208,15 +208,19 @@ fn run_import(opts: &ImportArgs) -> i32 {
 fn run_import_in(opts: &ImportArgs, fences_file: &Path, desktop: Result<Vec<String>, String>, desktop_running: bool, out: &mut dyn std::io::Write) -> i32 {
     let mut say = |line: &str| { let _ = writeln!(out, "{line}"); };
     let Some(path) = opts.path.as_ref() else { say(&usage_text()); return 2; };
-    let text = match fs::read_to_string(path) {
-        Ok(t) => t,
+    let bytes = match fs::read(path) {
+        Ok(b) => b,
         Err(e) => { say(&format!("{}: {e}", path.display())); return 1; }
     };
     let desktop = match desktop {
         Ok(d) => d,
         Err(e) => { say(&e); return 1; }
     };
-    let p = match preview_import(&text, &desktop) {
+    let parsed = match std::str::from_utf8(&bytes) {
+        Ok(text) => preview_import(text, &desktop),
+        Err(_) => preview_deskgo(&bytes, &desktop),
+    };
+    let p = match parsed {
         Ok(p) => p,
         Err(e) => { say(&format!("{}: {e}", path.display())); return 1; }
     };

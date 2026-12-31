@@ -79,20 +79,48 @@ pub(crate) fn clamp_to_work(x: i32, y: i32, w: i32, h: i32, work: RECT) -> (i32,
     (x.clamp(min_x, max_x), y.clamp(min_y, max_y))
 }
 
-/// Logical height of all cards stacked, and panel logical height. `head` is `head_h(categories.len())`.
+/// Logical `(left, right)` of one card column: the recent history on the left, pinned cards on the right.
+pub(super) fn pane_x(pinned: bool) -> (i32, i32) {
+    if pinned { (SIDE_X0, SIDE_X1) } else { (MAIN_X0, MAIN_X1) }
+}
+
+/// True when a client x lies in the pinned side column.
+pub(super) fn in_side_column(x: i32) -> bool {
+    x >= crate::sc(SIDE_X0) && x < crate::sc(SIDE_X1)
+}
+
+/// Logical height of the cards in one column, plus the bottom air, or 0 when that column has none.
+fn column_height<E: Borrow<Entry>>(v: &[E], pinned: bool) -> i32 {
+    let mut any = false;
+    let mut h = 0;
+    for e in v {
+        let e = e.borrow();
+        if e.pinned != pinned { continue; }
+        any = true;
+        h += e.card_height() + CARD_GAP;
+    }
+    if any { h + 6 } else { 0 }
+}
+
+/// Logical height of all cards stacked (the taller of the two columns), and panel logical height.
+/// `head` is `head_h(categories.len())`.
 pub(super) fn content_and_panel_h<E: Borrow<Entry>>(v: &[E], head: i32) -> (i32, i32) {
     if v.is_empty() {
         return (0, head + EMPTY_H);
     }
-    let cards: i32 = v.iter().map(|e| e.borrow().card_height() + CARD_GAP).sum::<i32>() + 6;
+    let cards = column_height(v, false).max(column_height(v, true));
     let total = (head + cards).clamp(head + TEXT_CARD_H + 18, PANEL_MAX_H.max(head + TEXT_CARD_H + 18));
     (cards, total)
 }
 
 pub(super) fn max_scroll<E: Borrow<Entry>>(v: &[E], panel_h: i32, head: i32) -> i32 {
-    let (content_h, _) = content_and_panel_h(v, head);
     let view_h = (panel_h - head).max(0);
-    (content_h - view_h).max(0)
+    (column_height(v, false) - view_h).max(0)
+}
+
+pub(super) fn max_side_scroll<E: Borrow<Entry>>(v: &[E], panel_h: i32, head: i32) -> i32 {
+    let view_h = (panel_h - head).max(0);
+    (column_height(v, true) - view_h).max(0)
 }
 
 pub(super) fn rc(l: i32, t: i32, r: i32, b: i32) -> RECT {
@@ -103,26 +131,39 @@ fn pt_in(r: RECT, x: i32, y: i32) -> bool {
     x >= r.left && x < r.right && y >= r.top && y < r.bottom
 }
 
+/// Close × button at the top-right of the panel.
 pub(super) fn close_btn_rect() -> RECT {
     rc(PANEL_W - 34, 6, PANEL_W - 10, 26)
 }
 
-/// Right edge aligns flush with the clipboard cards (`PANEL_W - PAD_X`).
+/// "Clear all" sits at the right end of the main column's header, aligned with its recent cards.
 pub(super) fn clear_btn_rect() -> RECT {
-    rc(PANEL_W - PAD_X - 88, 30, PANEL_W - PAD_X, 56)
+    rc(MAIN_X1 - 88, 30, MAIN_X1, 56)
 }
 
-/// Logical `(top, bottom)` of each card inside the scroll container (before scroll offset).
-pub(super) fn card_spans<E: Borrow<Entry>>(v: &[E]) -> Vec<(i32, i32)> {
+/// Card spans for one column (`pinned`: the side column): `(index in v, top, bottom)` in display order.
+pub(super) fn column_spans<E: Borrow<Entry>>(v: &[E], pinned: bool) -> Vec<(usize, i32, i32)> {
     let mut y = 2;
-    v.iter()
-        .map(|e| {
-            let h = e.borrow().card_height();
-            let span = (y, y + h);
-            y += h + CARD_GAP;
-            span
-        })
-        .collect()
+    let mut out = Vec::new();
+    for (i, e) in v.iter().enumerate() {
+        let e = e.borrow();
+        if e.pinned != pinned { continue; }
+        let h = e.card_height();
+        out.push((i, y, y + h));
+        y += h + CARD_GAP;
+    }
+    out
+}
+
+/// The card spans in the panel's view order (`v` order), indexed like `v` for keyboard paging.
+pub(super) fn view_spans<E: Borrow<Entry>>(v: &[E]) -> Vec<(i32, i32)> {
+    let mut out = vec![(0, 0); v.len()];
+    for (i, top, bottom) in column_spans(v, false).into_iter().chain(column_spans(v, true)) {
+        if let Some(slot) = out.get_mut(i) {
+            *slot = (top, bottom);
+        }
+    }
+    out
 }
 
 /// The card Home, End, PageUp or PageDown goes to from `sel` in a view `view_h` tall; a page is at least one card.
@@ -137,11 +178,12 @@ pub(super) fn jump(spans: &[(i32, i32)], view_h: i32, sel: usize, vk: u16) -> us
     }
 }
 
-pub(super) fn card_rects(top: i32, bottom: i32, scroll: i32, head: i32) -> (RECT, RECT, RECT, RECT) {
+/// Rectangles of one card in column `(x0, x1)` at scroll offset `scroll`: card, remove, pin, lock.
+pub(super) fn card_rects_in(x0: i32, x1: i32, top: i32, bottom: i32, scroll: i32, head: i32) -> (RECT, RECT, RECT, RECT) {
     let t = head + top - scroll;
     let b = head + bottom - scroll;
-    let card = rc(PAD_X, t, PANEL_W - PAD_X, b);
-    let rx = PANEL_W - PAD_X - 8 - BTN_SZ;
+    let card = rc(x0, t, x1, b);
+    let rx = x1 - 8 - BTN_SZ;
     let rem = rc(rx, t + 8, rx + BTN_SZ, t + 8 + BTN_SZ);
     let pin = rc(rx, b - 8 - BTN_SZ, rx + BTN_SZ, b - 8);
     let lock = rc(rx - BTN_SZ - 4, b - 8 - BTN_SZ, rx - 4, b - 8);
@@ -154,7 +196,8 @@ pub(super) fn category_rect(card: RECT, pinned: bool) -> Option<RECT> {
     let h = crate::sc(18);
     let top = card.bottom - crate::sc(8) - h;
     let left = card.left + crate::sc(12);
-    Some(RECT { left, top, right: left + crate::sc(118), bottom: top + h })
+    let right = (left + crate::sc(118)).min(card.right - crate::sc(8));
+    (right > left).then_some(RECT { left, top, right, bottom: top + h })
 }
 
 /// The filter chips: (rect, label), with chip 0 = all entries and the rest the pinned categories in order.
@@ -173,7 +216,7 @@ pub(super) fn chip_layout(cats: &[String]) -> Vec<(RECT, String)> {
     out
 }
 
-pub(super) fn hit_test<E: Borrow<Entry>>(v: &[E], scroll: i32, panel_h: i32, x: i32, y: i32, cats: &[String], head: i32) -> Option<Hit> {
+pub(super) fn hit_test<E: Borrow<Entry>>(v: &[E], scroll: i32, side_scroll: i32, panel_h: i32, x: i32, y: i32, cats: &[String], head: i32) -> Option<Hit> {
     if pt_in(close_btn_rect(), x, y) {
         return Some(Hit::Close);
     }
@@ -191,55 +234,56 @@ pub(super) fn hit_test<E: Borrow<Entry>>(v: &[E], scroll: i32, panel_h: i32, x: 
     if y < view_top || y >= view_bot {
         return None;
     }
-    for (i, (top, bottom)) in card_spans(v).into_iter().enumerate() {
-        let (card, rem, pin, lock) = card_rects(top, bottom, scroll, head);
-        if card.bottom <= view_top || card.top >= view_bot {
-            continue;
-        }
-        if pt_in(rem, x, y) {
-            return Some(Hit::Remove(i));
-        }
-        if pt_in(pin, x, y) {
-            return Some(Hit::Pin(i));
-        }
-        if pt_in(lock, x, y) { return Some(Hit::Protect(i)); }
-        if let Some(cat) = category_rect(card, v[i].borrow().pinned) {
-            if pt_in(cat, x, y) { return Some(Hit::Category(i)); }
-        }
-        if pt_in(card, x, y) {
-            return Some(Hit::Card(i));
+    for (pinned, col_scroll) in [(false, scroll), (true, side_scroll)] {
+        let (x0, x1) = pane_x(pinned);
+        if x < crate::sc(x0) || x >= crate::sc(x1) { continue; }
+        for (i, top, bottom) in column_spans(v, pinned) {
+            let (card, rem, pin, lock) = card_rects_in(x0, x1, top, bottom, col_scroll, head);
+            if card.bottom <= view_top || card.top >= view_bot {
+                continue;
+            }
+            if pt_in(rem, x, y) {
+                return Some(Hit::Remove(i));
+            }
+            if pt_in(pin, x, y) {
+                return Some(Hit::Pin(i));
+            }
+            if pt_in(lock, x, y) { return Some(Hit::Protect(i)); }
+            if let Some(cat) = category_rect(card, v[i].borrow().pinned) {
+                if pt_in(cat, x, y) { return Some(Hit::Category(i)); }
+            }
+            if pt_in(card, x, y) {
+                return Some(Hit::Card(i));
+            }
         }
     }
     None
 }
 
-/// Insertion index among the pinned entries for a pointer at client y while dragging a pinned card.
-pub(super) fn pinned_drop_pos<E: Borrow<Entry>>(v: &[E], scroll: i32, head: i32, y: i32) -> usize {
-    let n = v.iter().take_while(|e| Borrow::<Entry>::borrow(*e).pinned).count();
-    let spans = card_spans(v);
+/// Insertion index among the pinned entries for a pointer at client y while dragging a pinned card in the side column.
+pub(super) fn pinned_drop_pos<E: Borrow<Entry>>(v: &[E], side_scroll: i32, head: i32, y: i32) -> usize {
+    let spans = column_spans(v, true);
+    let (x0, x1) = pane_x(true);
     let mut pos = 0;
-    for i in 0..n {
-        let Some(&(top, bottom)) = spans.get(i) else { break };
-        let (card, ..) = card_rects(top, bottom, scroll, head);
-        if y > (card.top + card.bottom) / 2 { pos = i + 1; } else { break; }
+    for (k, &(_, top, bottom)) in spans.iter().enumerate() {
+        let (card, ..) = card_rects_in(x0, x1, top, bottom, side_scroll, head);
+        if y > (card.top + card.bottom) / 2 { pos = k + 1; } else { break; }
     }
     pos
 }
 
-/// Client y of the insertion line for pinned position `pos`.
-pub(super) fn pinned_drop_line<E: Borrow<Entry>>(v: &[E], scroll: i32, head: i32, pos: usize) -> Option<i32> {
-    let n = v.iter().take_while(|e| Borrow::<Entry>::borrow(*e).pinned).count();
-    if n == 0 { return None; }
-    let spans = card_spans(v);
-    let idx = pos.min(n);
+/// Client y of the insertion line for pinned position `pos` in the side column.
+pub(super) fn pinned_drop_line<E: Borrow<Entry>>(v: &[E], side_scroll: i32, head: i32, pos: usize) -> Option<i32> {
+    let spans = column_spans(v, true);
+    if spans.is_empty() { return None; }
+    let (x0, x1) = pane_x(true);
+    let idx = pos.min(spans.len());
     let y = if idx == 0 {
-        let (card, ..) = card_rects(spans[0].0, spans[0].1, scroll, head);
+        let (card, ..) = card_rects_in(x0, x1, spans[0].1, spans[0].2, side_scroll, head);
         card.top - crate::sc(CARD_GAP / 2)
     } else {
-        let (top, bottom) = spans[idx - 1];
-        let (card, ..) = card_rects(top, bottom, scroll, head);
+        let (card, ..) = card_rects_in(x0, x1, spans[idx - 1].1, spans[idx - 1].2, side_scroll, head);
         card.bottom + crate::sc(CARD_GAP / 2)
     };
     Some(y)
 }
-

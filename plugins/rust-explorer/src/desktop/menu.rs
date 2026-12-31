@@ -184,6 +184,10 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, 5, "\u{E946}", t!("Свойства", "Properties", ar: "خصائص", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості", pl: "Właściwości"), false);
         menu::sep(m);
         menu::item(m, 56, "\u{E710}", new_fence_label(), false);
+        menu::item(m, 55, "\u{E9D5}", t!("Упорядочить сейчас", "Organize now", ar: "ترتيب الآن", ja: "今すぐ整理", pt: "Organizar agora", zh: "一键整理", es: "Organizar ahora", de: "Jetzt organisieren", fr: "Organiser maintenant", tr: "Şimdi düzenle", tw: "一鍵整理", uk: "Упорядкувати зараз", pl: "Uporządkuj teraz"), false);
+        if fences::file_path().is_some() {
+            menu::item(m, 54, "\u{E8B5}", t!("Импортировать из Tencent DeskGo", "Import from Tencent DeskGo", ar: "استيراد من Tencent DeskGo", ja: "Tencent DeskGo からインポート", pt: "Importar do Tencent DeskGo", zh: "从腾讯桌面整理导入", cs: "Importovat z Tencent DeskGo", es: "Importar desde Tencent DeskGo", de: "Aus Tencent DeskGo importieren", fr: "Importer depuis Tencent DeskGo", tr: "Tencent DeskGo'dan içe aktar", tw: "從騰訊桌面整理匯入", ko: "Tencent DeskGo에서 가져오기", uk: "Імпортувати з Tencent DeskGo", pl: "Importuj z Tencent DeskGo"), false);
+        }
         menu::sep(m);
         menu::item(m, 35, "\u{E7F4}", t!("Параметры экрана", "Display settings", ar: "إعدادات العرض", ja: "ディスプレイ設定", pt: "Configurações de exibição", zh: "显示设置", es: "Configuración de pantalla", de: "Anzeigeeinstellungen", fr: "Paramètres d’affichage", tr: "Ekran ayarları", tw: "顯示設定", uk: "Параметри екрана", pl: "Ustawienia ekranu"), false);
         menu::item(m, 36, "\u{E771}", t!("Персонализация", "Personalize", ar: "إضفاء طابع شخصي", ja: "個人用設定", pt: "Personalizar", zh: "个性化", es: "Personalizar", de: "Anpassen", fr: "Personnaliser", tr: "Kişiselleştir", tw: "個人化", uk: "Персоналізація", pl: "Personalizuj"), false);
@@ -225,6 +229,8 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         45 => toggle_bin_hidden(), // the reload below adds or removes the Recycle Bin row (#1073)
         68 => toggle_sysicons(), // the reload below adds or removes the system rows
 56 => { fences::create(h, Some(at)); return; } // a new fence next to the pointer
+        55 if desk() => { fences::organize_all(h, at); return; } // one-click organize on the desktop
+        54 if desk() => { fences::import_clicked(h); return; } // import Tencent DeskGo fences (when its data file exists)
         _ if (viewmode::FIRST..=date_format::LAST).contains(&(id as usize)) => return viewmode::pick(h, id as usize),
         _ if (selmenu::ALL..=selmenu::INVERT).contains(&(id as usize)) && !desk() => return selmenu::pick(id as usize),
         _ if (ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)) => return ownstyle::pick(h, id as usize),
@@ -333,7 +339,7 @@ mod tests {
         let bg_ids: &[usize] = &[
             1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
             20, 21, 22, 23, 28, 29, 30, 31, 32, 33, 34, 35, 36, 40, 41, 42, 43, 44,
-            45, 46, 47, 48, 49, 56, 57, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 90, 91, MENU_MORE as usize,
+            45, 46, 47, 48, 49, 54, 55, 56, 57, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 90, 91, MENU_MORE as usize,
         ];
         let ranges = [
             ("folder selection", selmenu::ALL..=selmenu::INVERT),

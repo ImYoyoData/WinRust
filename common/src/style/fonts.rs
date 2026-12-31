@@ -199,7 +199,7 @@ pub(super) fn resolve_ui_face(
             if is_cjk(lang) && installed("Noto Serif SC") { "Noto Serif SC" } else { "Consolas" }
         }
         Style::Win98 => if installed("Tahoma") { "Tahoma" } else { sans() },
-        Style::Mac => mac(),
+        Style::Mac | Style::MacOs => mac(),
         _ => sans(),
     }
 }

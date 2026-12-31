@@ -277,6 +277,7 @@ pub(crate) struct SheetMove { target: usize, at: usize, removed_hwnd: isize }
 mod persist;
 mod import;
 mod import_cli;
+mod deskgo;
 mod selection;
 mod lifecycle;
 mod fence_opacity;
@@ -307,6 +308,7 @@ mod tests;
 pub(crate) use persist::*;
 pub(crate) use import::*;
 pub(crate) use import_cli::*;
+pub(crate) use deskgo::*;
 pub(crate) use selection::*;
 pub(crate) use lifecycle::*;
 pub(crate) use fence_opacity::*;

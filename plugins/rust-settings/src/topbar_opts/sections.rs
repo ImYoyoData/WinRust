@@ -284,16 +284,16 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                     tr!("rust_settings.indicator_shown_under_open_apps")),
                 sw::<7>(tr!("rust_settings.animate_the_battery_while_charging")),
             ]);
-            if (!matches!(st::style(), st::Style::Dock | st::Style::Mac) && st::side() == st::Side::Bottom) || (matches!(st::style(), st::Style::Dock) && !st::autohide()) {
+            if (!matches!(st::style(), st::Style::Dock | st::Style::Mac | st::Style::MacOs) && st::side() == st::Side::Bottom) || (matches!(st::style(), st::Style::Dock | st::Style::MacOs) && !st::autohide()) {
                 v.push(Row::Header(tr!("rust_settings.floating_dock").into()));
             }
-            if st::autohide() && !matches!(st::style(), st::Style::Dock | st::Style::Mac) {
+            if st::autohide() && !matches!(st::style(), st::Style::Dock | st::Style::Mac | st::Style::MacOs) {
                 v.push(sw::<64>(tr!("rust_settings.floating_bar")));
             }
-            if !matches!(st::style(), st::Style::Dock | st::Style::Mac) && st::side() == st::Side::Bottom {
+            if !matches!(st::style(), st::Style::Dock | st::Style::Mac | st::Style::MacOs) && st::side() == st::Side::Bottom {
                 v.push(sw::<8>(tr!("rust_settings.float_over_full_screen_windows")));
             }
-            if matches!(st::style(), st::Style::Dock) && !st::autohide() {
+            if matches!(st::style(), st::Style::Dock | st::Style::MacOs) && !st::autohide() {
                 v.push(sw::<9>(tr!("rust_settings.windows_stop_above_the_floating_dock")));
             }
             v

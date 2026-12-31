@@ -70,7 +70,9 @@ pub(super) unsafe fn resize_and_repaint(hw: HWND) {
         PANEL.with_borrow_mut(|p| {
             let Some(st) = p.as_mut() else { return };
             let ms = max_scroll(v, ph, head);
+            let sms = max_side_scroll(v, ph, head);
             st.scroll = st.scroll.clamp(0, ms);
+            st.side_scroll = st.side_scroll.clamp(0, sms);
             if v.is_empty() {
                 st.sel = 0;
             } else {
@@ -106,18 +108,23 @@ pub(super) unsafe fn resize_and_repaint(hw: HWND) {
 pub(super) unsafe fn ensure_visible(sel: usize) {
     let head = panel_head();
     search::with_view(|v| {
-        let spans = card_spans(v);
-        let Some(&(top, bottom)) = spans.get(sel) else { return };
+        let Some(pinned) = v.get(sel).map(|e| e.pinned) else { return };
+        let spans = column_spans(v, pinned);
+        let Some(&(_, top, bottom)) = spans.iter().find(|&&(i, _, _)| i == sel) else { return };
         let (_, ph) = content_and_panel_h(v, head);
         let view_h = ph - head;
-        let ms = max_scroll(v, ph, head);
+        let ms = if pinned { max_side_scroll(v, ph, head) } else { max_scroll(v, ph, head) };
         PANEL.with_borrow_mut(|p| {
             let Some(st) = p.as_mut() else { return };
-            if top < st.scroll {
-                st.scroll = top.max(0);
-            } else if bottom > st.scroll + view_h {
-                st.scroll = (bottom - view_h).clamp(0, ms);
-            }
+            let cur = if pinned { st.side_scroll } else { st.scroll };
+            let next = if top < cur {
+                top.max(0)
+            } else if bottom > cur + view_h {
+                (bottom - view_h).clamp(0, ms)
+            } else {
+                cur
+            };
+            if pinned { st.side_scroll = next; } else { st.scroll = next; }
         });
     });
 }
@@ -184,7 +191,7 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
     }
     apply_window_style(hw, pw_px, ph_px);
 
-    PANEL.set(Some(PanelState { hwnd: hw, bar, target, scroll: 0, sel: 0, hover: None, tracking: false, dragging: false, query: String::new(), filter: None, categories, shown, drag: None, cat_edit: None }));
+    PANEL.set(Some(PanelState { hwnd: hw, bar, target, scroll: 0, side_scroll: 0, sel: 0, hover: None, tracking: false, dragging: false, query: String::new(), filter: None, categories, shown, drag: None, cat_edit: None }));
     PANEL_HW.store(hw as isize, Ordering::SeqCst);
     ShowWindow(hw, SW_SHOWNOACTIVATE); // never take the foreground: Start (or any input window) stays active
     clicked(); // forget the clicks before

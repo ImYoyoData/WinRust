@@ -79,9 +79,8 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
         surf.fill_round(sep, a_of(c.line), 0);
     }
 
-    // Text is drawn exactly like the topbar's clock/date: native DirectWrite glyphs straight onto the surface. On a
-    // translucent body the wallpaper sits behind the glyphs, so a halo of the opposite shade is stamped under them
-    // first (see fence_text_shadow); on an opaque body there is no halo and the edges stay crisp.
+    // Text is drawn exactly like the topbar's clock/date: native DirectWrite glyphs straight onto the surface,
+    // with no outline or halo, so translucent captions stay crisp against the wallpaper.
     let text_at_styled = |surf: &mut Surface, s: &str, r: RECT, colorref: u32, left: bool, bold: bool| {
         let (tw, th) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
         if let Some(sc_) = Scratch::new(tw + sc(2), th + sc(2)) {
@@ -96,15 +95,6 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
             let px = sc_.pixels();
             drop(sc_);
             let (sx, sy) = (r.left - sc(1), r.top - sc(1));
-            // translucent body: stamp the opposite-shade halo one pixel to every side, so the glyph reads on any wallpaper
-            if fence_text_shadow(body_a) {
-                let shadow = text_shadow_pixels(&px, luminance(colorref) >= 0.5);
-                let step = sc(1).max(1);
-                for (dx, dy) in [(-step, -step), (0, -step), (step, -step), (-step, 0), (step, 0), (-step, step), (0, step), (step, step)] {
-                    if native { surf.over_premultiplied(&shadow, tw + sc(2), th + sc(2), sx + dx, sy + dy); }
-                    else { surf.over(&shadow, tw + sc(2), th + sc(2), sx + dx, sy + dy); }
-                }
-            }
             if native { surf.over_premultiplied(&px, tw + sc(2), th + sc(2), sx, sy); }
             else { surf.over(&px, tw + sc(2), th + sc(2), sx, sy); }
         }
@@ -147,15 +137,6 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
             // An expanded caption in the bottom rows would run past the layered surface. Lift the complete block just
             // enough to keep every line inside the fence (it may then also cover its own icon / rows above).
             if sy + sh > surf.h { sy = (surf.h - sh).max(0); }
-            // translucent body: the same opposite-shade halo as text_at, under the whole wrapped block
-            if fence_text_shadow(body_a) {
-                let shadow = text_shadow_pixels(&px, luminance(colorref) >= 0.5);
-                let step = sc(1).max(1);
-                for (dx, dy) in [(-step, -step), (0, -step), (step, -step), (-step, 0), (step, 0), (-step, step), (0, step), (step, step)] {
-                    if native { surf.over_premultiplied(&shadow, sw, sh, sx + dx, sy + dy); }
-                    else { surf.over(&shadow, sw, sh, sx + dx, sy + dy); }
-                }
-            }
             if native { surf.over_premultiplied(&px, sw, sh, sx, sy); }
             else { surf.over(&px, sw, sh, sx, sy); }
         }

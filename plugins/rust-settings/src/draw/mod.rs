@@ -43,7 +43,11 @@ pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style
             square: s.square(), glass: false, light, themed: false, online: None, good, warn, bad, on_accent: white,
         };
     }
-    let base = st::ALL.iter().position(|&v| v == s).map_or(p, |i| &st::PALS[i]);
+    let base = if s == winrust_common::style::Style::Mac && st::mac_light() {
+        &st::MAC_LIGHT
+    } else {
+        st::ALL.iter().position(|&v| v == s).map_or(p, |i| &st::PALS[i])
+    };
     let glass = glass::use_aurora(s, aurora_on);
     if !glass {
         let bg = glass::solid_base_color(p.bg, None);
