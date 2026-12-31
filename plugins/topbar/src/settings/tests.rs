@@ -165,7 +165,7 @@ fn idle_dimming_controls_appear_in_theme_section() {
     assert!(matches!(toggle_row.kind, Kind::Toggle(_)));
     let strength_row = page.iter().find(|r| r.label == "Степень затемнения").expect("dim strength picker");
     let Kind::Choice(strengths, _) = &strength_row.kind else { panic!("expected dim strength choices") };
-    assert_eq!(strengths, &["40 %", "50 %", "60 %", "70 %", "80 %", "90 %"]);
+    assert_eq!(strengths, &["15 %", "20 %", "30 %", "40 %", "50 %", "60 %", "70 %", "80 %", "90 %"]);
     let delay_row = page.iter().find(|r| r.label == "Затемнять после ухода курсора").expect("dim delay picker");
     let Kind::Choice(delays, _) = &delay_row.kind else { panic!("expected dim delay choices") };
     assert_eq!(delays, &["Сразу", "0.3 с", "0.6 с", "1.5 с", "3 с"]);
