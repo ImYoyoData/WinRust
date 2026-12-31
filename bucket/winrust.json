@@ -1,12 +1,12 @@
 {
-    "version": "0.9.2",
+    "version": "0.9.3",
     "description": "Replace parts of Windows with small Rust programs: taskbar, search, file manager, Task Manager and more",
     "homepage": "https://github.com/ImYoyoData/WinRust",
     "license": "MIT|Apache-2.0",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/ImYoyoData/WinRust/releases/download/v0.9.2/WinRust.exe",
-            "hash": "03aa72fe8edd8a9a841b463d9570a2fb4ffa200a6de774d320cdea4258f80057"
+            "url": "https://github.com/ImYoyoData/WinRust/releases/download/v0.9.3/WinRust.exe",
+            "hash": "2730dee461d14811999a6f95aa41dcb09deced59486b695e7b11e5d8ea35b0bd"
         }
     },
     "bin": "WinRust.exe",
