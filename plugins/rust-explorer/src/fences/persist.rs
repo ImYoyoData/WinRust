@@ -13,6 +13,8 @@ pub(crate) fn save_text(fences: &[Fence]) -> String {
         if f.tab_pos != TabPos::Top { s.push_str(&format!("tabpos\t{}\n", f.tab_pos.name())); }
         if !f.border { s.push_str("border\t0\n"); }
         if f.glass != GlassMode::Auto { s.push_str(&format!("glass\t{}\n", f.glass.name())); }
+        if !f.hover_switch { s.push_str("hoverswitch\t0\n"); }
+        if !f.outline { s.push_str("outline\t0\n"); }
         // its own line so builds before the active-tab memory keep reading this file (they ignore unknown lines)
         s.push_str(&format!("active\t{}\n", f.active));
         if f.locked { s.push_str("locked\t1\n"); }
@@ -76,6 +78,12 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
             }
             "glass" if f.len() == 2 => {
                 if let Some((last, _)) = out.last_mut() { last.glass = GlassMode::parse(f[1]); }
+            }
+            "hoverswitch" if f.len() == 2 => {
+                if let Some((last, _)) = out.last_mut() { last.hover_switch = f[1] != "0"; }
+            }
+            "outline" if f.len() == 2 => {
+                if let Some((last, _)) = out.last_mut() { last.outline = f[1] != "0"; }
             }
             "locked" if f.len() == 2 => {
                 if let Some((last, _)) = out.last_mut() { last.locked = f[1] == "1"; }

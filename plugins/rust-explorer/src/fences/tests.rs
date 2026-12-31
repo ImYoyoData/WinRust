@@ -1106,12 +1106,38 @@
         assert_eq!(step_toward(0.5, 0.5, 16.0, 180.0), 0.5);
         let stored = RECT { left: 100, top: 50, right: 500, bottom: 310 };
         assert_eq!(fold_height(260, 1.0), 260);
-        assert_eq!(fold_height(260, 0.0), title_h());
-        assert_eq!(fold_height(260, 0.5), title_h() + (((260 - title_h()) as f32) * 0.5).round() as i32);
+        assert_eq!(fold_height(260, 0.0), fold_strip_h());
+        assert!(fold_strip_h() < title_h(), "a collapsed fence is a thin seam, not the whole title bar");
+        assert_eq!(fold_height(260, 0.5), fold_strip_h() + (((260 - fold_strip_h()) as f32) * 0.5).round() as i32);
         let collapsed = display_rect(stored, 0.0);
-        assert_eq!((collapsed.left, collapsed.top, collapsed.right, collapsed.bottom), (100, 50, 500, 50 + title_h()));
+        assert_eq!((collapsed.left, collapsed.top, collapsed.right, collapsed.bottom), (100, 50, 500, 50 + fold_strip_h()));
         let open = display_rect(stored, 1.0);
         assert_eq!((open.left, open.top, open.right, open.bottom), (100, 50, 500, 310));
+    }
+
+    #[test]
+    fn hover_switches_sheets_when_enabled_and_never_switches_to_the_active_tab() {
+        ui::set_dpi(96);
+        let layout = title_layout(400, 3, 0);
+        let pt = POINT { x: layout.tabs[1].left + 2, y: layout.tabs[1].top + 2 };
+        assert_eq!(hover_switch_index(&layout, 0, pt, true), Some(1));
+        assert_eq!(hover_switch_index(&layout, 1, pt, true), None);
+        assert_eq!(hover_switch_index(&layout, 0, pt, false), None);
+        assert_eq!(hover_switch_index(&layout, 0, POINT { x: 0, y: 0 }, true), None);
+    }
+
+    #[test]
+    fn hover_switch_and_outline_default_on_and_round_trip() {
+        let mut f = fence_with(&[]);
+        assert!(f.hover_switch && f.outline);
+        f.hover_switch = false;
+        f.outline = false;
+        let text = save_text(&[f]);
+        assert!(text.contains("hoverswitch\t0\n") && text.contains("outline\t0\n"));
+        let back = load_text(&text);
+        assert!(!back[0].hover_switch && !back[0].outline);
+        let old = load_text("fence\t10\t20\t300\t260\nsheet\tA\titems\ticons\t100\n");
+        assert!(old[0].hover_switch && old[0].outline, "older files keep the new defaults");
     }
 
     #[test]

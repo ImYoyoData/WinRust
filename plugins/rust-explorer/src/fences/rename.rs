@@ -92,6 +92,11 @@ pub(crate) unsafe fn open_rule_edit(h: HWND, i: usize) {
     }
 }
 
+/// True while an inline name box (tab, fence title or rule suffix) is open on a fence.
+pub(crate) fn tab_edit_open() -> bool {
+    TAB_EDIT.lock().map(|t| t.0 != 0).unwrap_or(false)
+}
+
 /// Closes the name box; `commit` keeps the typed value (tabs stripped, blank keeps the old name for titles).
 pub(crate) unsafe fn close_tab_edit(commit: bool) {
     unsafe {

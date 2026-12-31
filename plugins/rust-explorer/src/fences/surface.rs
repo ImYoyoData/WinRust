@@ -217,6 +217,38 @@ impl Drop for Scratch {
     }
 }
 
+/// Premultiplies the composed surface and shows it whole through a DIB section on the layered window.
+pub(crate) unsafe fn present(h: HWND, surf: &mut Surface, wd: i32, ht: i32) {
+    unsafe {
+    surf.premultiply();
+    let mut bmi: BITMAPINFO = std::mem::zeroed();
+    bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+    bmi.bmiHeader.biWidth = wd;
+    bmi.bmiHeader.biHeight = -ht;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    let mut bits: *mut std::ffi::c_void = ptr::null_mut();
+    let bmp = CreateDIBSection(ptr::null_mut(), &bmi, DIB_RGB_COLORS, &mut bits, ptr::null_mut(), 0);
+    if bmp.is_null() || bits.is_null() { return; }
+    std::ptr::copy_nonoverlapping(surf.px.as_ptr(), bits as *mut u32, surf.px.len());
+    let screen = GetDC(ptr::null_mut());
+    let mdc = CreateCompatibleDC(screen);
+    ReleaseDC(ptr::null_mut(), screen);
+    let old_bmp = SelectObject(mdc, bmp);
+    let size = SIZE { cx: wd, cy: ht };
+    let pt_src = POINT { x: 0, y: 0 };
+    let mut rc: RECT = std::mem::zeroed();
+    GetWindowRect(h, &mut rc);
+    let mut pt_dst = POINT { x: rc.left, y: rc.top };
+    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+    #[allow(clippy::unnecessary_mut_passed)] // windows-sys declares *mut POINT / *mut SIZE here
+    UpdateLayeredWindow(h, ptr::null_mut(), &mut pt_dst, &size, mdc, &pt_src, 0, &blend, ULW_ALPHA);
+    SelectObject(mdc, old_bmp);
+    DeleteDC(mdc);
+    DeleteObject(bmp);
+    }
+}
+
 /// Decodes the signed client x/y packed into a mouse message's lParam. Both halves must be extracted independently.
 pub(crate) fn mouse_point(lp: LPARAM) -> POINT { POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 } }
 

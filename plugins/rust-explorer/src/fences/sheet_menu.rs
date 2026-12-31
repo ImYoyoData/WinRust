@@ -19,6 +19,8 @@ pub(crate) const M_SORT_SIZE: usize = 32;
 pub(crate) const M_ORGANIZE: usize = 60;
 pub(crate) const M_RENAME_FENCE: usize = 61;
 pub(crate) const M_BORDER: usize = 62;
+pub(crate) const M_HOVER_SWITCH: usize = 63;
+pub(crate) const M_OUTLINE: usize = 68;
 pub(crate) const M_TAB_BASE: usize = 64; // 64..=67: Top, Bottom, Left, Right
 pub(crate) const M_RULE_DOCS: usize = 70;
 pub(crate) const M_RULE_MEDIA: usize = 71;
@@ -85,14 +87,42 @@ pub(crate) unsafe fn item_menu(h: HWND, i: usize, k: usize, at: POINT) {
     }
 }
 
+/// The fence flags the background menu needs, read once while the lock is held.
+struct FenceMenuState {
+    sheets: usize,
+    is_mirror: bool,
+    locked: bool,
+    collapsed: bool,
+    own_opacity: Option<u8>,
+    tab_pos: TabPos,
+    border: bool,
+    glass: GlassMode,
+    active_rule: Option<Rule>,
+    hover_switch: bool,
+    outline: bool,
+}
+
+impl FenceMenuState {
+    fn read(i: usize) -> Self {
+        FENCES.lock().ok().and_then(|f| f.get(i).map(|f| {
+            let sh = f.sheets.get(f.active);
+            FenceMenuState {
+                sheets: f.sheets.len(), is_mirror: sh.is_some_and(|s| s.dir().is_some()), locked: f.locked, collapsed: f.collapsed,
+                own_opacity: f.opacity, tab_pos: f.tab_pos, border: f.border, glass: f.glass,
+                active_rule: sh.and_then(|s| s.rule.clone()), hover_switch: f.hover_switch, outline: f.outline,
+            }
+        })).unwrap_or(FenceMenuState {
+            sheets: 0, is_mirror: false, locked: false, collapsed: false, own_opacity: None, tab_pos: TabPos::Top,
+            border: true, glass: GlassMode::Auto, active_rule: None, hover_switch: true, outline: true,
+        })
+    }
+}
+
 pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     unsafe {
     clear_selections(); // any click on the fence's chrome/background cancels item highlights
     let m = CreatePopupMenu();
-    let (sheets, is_mirror, locked, collapsed, own_opacity, tab_pos, border, glass, active_rule) = FENCES.lock().map(|f| f.get(i).map(|f| {
-        let sh = f.sheets.get(f.active);
-        (f.sheets.len(), sh.is_some_and(|s| s.dir().is_some()), f.locked, f.collapsed, f.opacity, f.tab_pos, f.border, f.glass, sh.and_then(|s| s.rule.clone()))
-    }).unwrap_or((0, false, false, false, None, TabPos::Top, true, GlassMode::Auto, None))).unwrap_or((0, false, false, false, None, TabPos::Top, true, GlassMode::Auto, None));
+    let FenceMenuState { sheets, is_mirror, locked, collapsed, own_opacity, tab_pos, border, glass, active_rule, hover_switch, outline } = FenceMenuState::read(i);
     menu::item(m, M_SHEET, "\u{E710}", t!("Создать вкладку", "New sheet", ja: "シートを新規作成", pt: "Nova folha", zh: "新建 sheet", es: "Nueva hoja", de: "Neues Blatt", fr: "Nouvelle feuille", tr: "Yeni sayfa", tw: "新增頁面", ko: "새 시트", pl: "Nowy arkusz"), false);
     menu::item(m, M_RENAME, "\u{E8AC}", t!("Переименовать вкладку…", "Rename this sheet…", ja: "このシートの名前を変更…", pt: "Renomear esta folha…", zh: "重命名这个 sheet…", es: "Renombrar esta hoja…", de: "Dieses Blatt umbenennen …", fr: "Renommer cette feuille…", tr: "Bu sayfayı yeniden adlandır…", tw: "重新命名此頁面…", ko: "이 시트 이름 바꾸기…", pl: "Zmień nazwę tego arkusza…"), false);
     // The last sheet cannot be deleted on its own: with one sheet the only way out is dissolving the whole fence.
@@ -150,8 +180,11 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     for (k, pos) in [TabPos::Top, TabPos::Bottom, TabPos::Left, TabPos::Right].into_iter().enumerate() {
         menu::item(tabs_menu, M_TAB_BASE + k, "", pos.label(), tab_pos == pos);
     }
+    menu::sep(tabs_menu);
+    menu::item(tabs_menu, M_HOVER_SWITCH, "", t!("Переключать вкладку при наведении", "Switch sheet on tab hover", ja: "タブをポイントで切り替え", pt: "Trocar folha ao passar o mouse na aba", zh: "悬停标签自动切换", es: "Cambiar hoja al pasar por la pestaña", de: "Blatt beim Überfahren des Tabs wechseln", fr: "Changer de feuille au survol d’un onglet", tr: "Sekme üzerine gelince sayfayı değiştir", tw: "滑過分頁自動切換", ko: "탭에 마우스를 올리면 시트 전환", pl: "Przełącz arkusz po najechaniu na kartę"), hover_switch);
     menu::submenu(m, "\u{E8A9}", t!("Расположение вкладок", "Tab position", ja: "タブの位置", pt: "Posição das abas", zh: "标签位置", es: "Posición de pestañas", de: "Registerposition", fr: "Position des onglets", tr: "Sekme konumu", tw: "分頁位置", ko: "탭 위치", uk: "Розташування вкладок", pl: "Położenie kart"), tabs_menu);
     menu::item(m, M_BORDER, "", t!("Показывать рамку", "Show border", ja: "枠線を表示", pt: "Mostrar borda", zh: "显示边框", es: "Mostrar borde", de: "Rahmen anzeigen", fr: "Afficher la bordure", tr: "Kenarlığı göster", tw: "顯示外框", ko: "테두리 표시", uk: "Показувати рамку", pl: "Pokaż obramowanie"), border);
+    menu::item(m, M_OUTLINE, "", t!("Обводка значков и текста", "Icon and text outlines", ja: "アイコンと文字の縁取り", pt: "Contorno de ícones e texto", zh: "图标和文字描边", es: "Contorno de iconos y texto", de: "Kontur für Symbole und Text", fr: "Contour des icônes et du texte", tr: "Simge ve yazı konturu", tw: "圖示與文字描邊", ko: "아이콘 및 텍스트 외곽선", uk: "Обведення значків і тексту", pl: "Obrys ikon i tekstu"), outline);
     let glass_menu = CreatePopupMenu();
     for (k, mode) in [GlassMode::Auto, GlassMode::On, GlassMode::Off].into_iter().enumerate() {
         menu::item(glass_menu, M_GLASS_BASE + k, "", mode.label(), glass == mode);
@@ -230,6 +263,8 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
                 M_RENAME_FENCE => want_title_edit = true,
                 M_ORGANIZE => want_organize = true,
                 M_BORDER => { f.border = !f.border; changed = true; }
+                M_HOVER_SWITCH => { f.hover_switch = !f.hover_switch; changed = true; }
+                M_OUTLINE => { f.outline = !f.outline; changed = true; }
                 id if (M_GLASS_BASE..M_GLASS_BASE + 3).contains(&id) => {
                     let g = match id - M_GLASS_BASE { 1 => GlassMode::On, 2 => GlassMode::Off, _ => GlassMode::Auto };
                     if f.glass != g { f.glass = g; opacity_changed = true; changed = true; }

@@ -160,6 +160,8 @@ pub(crate) struct Fence {
     tab_pos: TabPos, // where the sheet tabs are placed
     border: bool, // draw the outer border
     glass: GlassMode, // frosted-glass blur override (Auto follows the opacity rule)
+    hover_switch: bool, // switch sheets when the pointer hovers a sheet tab
+    outline: bool, // draw the shadow/outline behind fence icons (and labels)
     anim: std::cell::RefCell<Anim>, // fold/slide/pulse animation state, runtime only
 }
 
@@ -172,6 +174,7 @@ impl Fence {
             opacity: None, locked: false, collapsed: false,
             scroll: std::cell::Cell::new(0), wheel_rest: std::cell::Cell::new(0),
             tab_scroll: std::cell::Cell::new(0), title: default_fence_title(), tab_pos: TabPos::Top, border: true, glass: GlassMode::Auto,
+            hover_switch: true, outline: true,
             anim: std::cell::RefCell::new(Anim::default()),
         }
     }

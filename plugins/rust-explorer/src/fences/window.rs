@@ -3,6 +3,37 @@ use windows::Win32::System::Ole::RevokeDragDrop;
 
 // ---------- the window ----------
 
+/// Hovering a sheet tab switches to that sheet while the fence allows it, unless a capture (drag/marquee/scroll),
+/// an open inline name box or the folded seam is in the way.
+unsafe fn hover_switch_tab(h: HWND, i: usize, pt: POINT) {
+    unsafe {
+    if !GetCapture().is_null() || tab_edit_open() { return; }
+    let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    GetClientRect(h, &mut rc);
+    let (w, ht) = (rc.right - rc.left, rc.bottom - rc.top);
+    if w <= 0 || ht <= fold_strip_h() { return; }
+    let switched = FENCES.lock().ok().is_some_and(|mut fences| {
+        let Some(f) = fences.get_mut(i) else { return false; };
+        if !f.hover_switch { return false; }
+        let active = f.active;
+        let scroll = ensure_active_visible(w, ht, f.sheets.len(), active, f.tab_scroll.get(), f.tab_pos);
+        if scroll != f.tab_scroll.get() { f.tab_scroll.set(scroll); }
+        let layout = fence_layout(w, ht, f.sheets.len(), scroll, f.tab_pos);
+        let Some(k) = hover_switch_index(&layout, active, pt, f.hover_switch) else { return false; };
+        f.active = k;
+        f.sel.borrow_mut().clear();
+        f.scroll.set(0);
+        slide_sheet(&*f, k as i32 - active as i32);
+        true
+    });
+    if switched {
+        save();
+        ensure_timer(h);
+        InvalidateRect(h, ptr::null(), 0);
+    }
+    }
+}
+
 pub(crate) unsafe extern "system" fn fence_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     crate::ui::at_dpi_of(h, || unsafe { fence_message(h, m, wp, lp) }) // at the scale of the fence's own monitor
 }
@@ -115,6 +146,8 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             GetClientRect(h, &mut rc);
             // the live client size, not the saved one: the two drift apart while a drag is in progress
             let (w, ht) = (rc.right - rc.left, rc.bottom - rc.top);
+            // the folded seam only waits to be hovered: its invisible rows must not press controls or rename the fence
+            if ht <= fold_strip_h() { return 0; }
             let n = FENCES.lock().ok().and_then(|f| f.get(i).and_then(|f| f.sheets.get(f.active)).map(|s| s.items.len())).unwrap_or(0);
             // the edges resize through WM_NCHITTEST (the system), so only the client area arrives here
             clear_selections(); // pressing a tab, a control, blank title/body or the tab strip cancels item highlights
@@ -236,6 +269,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
             GetClientRect(h, &mut rc);
             let (w, ht) = (rc.right - rc.left, rc.bottom - rc.top);
+            if ht <= fold_strip_h() { return 0; }
             let (nsheets, active, tab_scroll, tab_pos) = FENCES.lock().map(|f| f.get(i).map(|f| (f.sheets.len(), f.active, f.tab_scroll.get(), f.tab_pos)).unwrap_or((0, 0, 0, TabPos::Top))).unwrap_or((0, 0, 0, TabPos::Top));
             let scrolled = ensure_active_visible(w, ht, nsheets, active, tab_scroll, tab_pos);
             let layout = fence_layout(w, ht, nsheets, scrolled, tab_pos);
@@ -282,6 +316,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_MOUSEMOVE => {
             note_hover_move(h, i);
+            hover_switch_tab(h, i, mouse_point(lp));
             if scroll_drag_active() {
                 let pt = mouse_point(lp);
                 if update_scroll_drag(h, i, pt.y) { return 0; }

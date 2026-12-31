@@ -14,6 +14,7 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
     let (wd, ht) = ((rc.right - rc.left).max(1), (rc.bottom - rc.top).max(1));
     let setting = fence_opacity_setting();
     let own = f.opacity;
+    let outline = f.outline;
     let body_a = fence_body_alpha(effective_fence_opacity_for_own(own, setting, style::bar_opacity()));
     let hit_a = fence_hit_alpha(body_a);
     let mut surf = Surface::new(wd, ht);
@@ -30,6 +31,15 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
         surf.fill_round(full, desk_icons::argb(hit_a, c.body), sc(8));
     }
     let a_of = |colorref: u32| desk_icons::argb(body_a, colorref);
+    // collapsed to a seam: keep just the thin bar with a short accent handle, so hovering it expands the fence back
+    if ht <= fold_strip_h() {
+        let lh = sc(2).max(2);
+        let lw = (wd - sc(24)).clamp(sc(24), sc(96)).min(wd - sc(8)).max(lh);
+        let (cx, cy) = (wd / 2, ht / 2);
+        surf.fill_round(RECT { left: cx - lw / 2, top: cy - lh / 2, right: cx + lw / 2, bottom: cy - lh / 2 + lh }, desk_icons::argb(190, c.accent), lh / 2);
+        present(h, &mut surf, wd, ht);
+        return;
+    }
     // the title row on top, the scrollable sheet tabs in their configured strip, and the pinned controls on the right
     let multi = f.sheets.len() > 1;
     let tab_scroll = ensure_active_visible(wd, ht, f.sheets.len(), f.active, f.tab_scroll.get(), f.tab_pos);
@@ -238,12 +248,14 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
                     draw_cached_icon_gp(sc_.dc, gp, ipx);
                     let px = sc_.pixels();
                     drop(sc_);
-                    let shadow = icon_shadow_pixels(&px, c.dark);
-                    let step = sc(1).max(1);
-                    if c.dark {
-                        for (dx, dy) in [(1, 1), (-1, 1), (1, -1), (-1, -1)] { surf.over(&shadow, ipx, ipx, ix + dx, iy + dy); }
-                    } else {
-                        surf.over(&shadow, ipx, ipx, ix + step, iy + step);
+                    if outline {
+                        let shadow = icon_shadow_pixels(&px, c.dark);
+                        let step = sc(1).max(1);
+                        if c.dark {
+                            for (dx, dy) in [(1, 1), (-1, 1), (1, -1), (-1, -1)] { surf.over(&shadow, ipx, ipx, ix + dx, iy + dy); }
+                        } else {
+                            surf.over(&shadow, ipx, ipx, ix + step, iy + step);
+                        }
                     }
                     surf.over(&px, ipx, ipx, ix, iy);
                 }
@@ -316,31 +328,6 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
         }
     }
     surf.clip = None;
-    surf.premultiply();
-    // the surface goes up through a DIB section the window shows as a whole
-    let mut bmi: BITMAPINFO = std::mem::zeroed();
-    bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-    bmi.bmiHeader.biWidth = wd;
-    bmi.bmiHeader.biHeight = -ht;
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    let mut bits: *mut std::ffi::c_void = ptr::null_mut();
-    let bmp = CreateDIBSection(ptr::null_mut(), &bmi, DIB_RGB_COLORS, &mut bits, ptr::null_mut(), 0);
-    if bmp.is_null() || bits.is_null() { return; }
-    std::ptr::copy_nonoverlapping(surf.px.as_ptr(), bits as *mut u32, surf.px.len());
-    let screen = GetDC(ptr::null_mut());
-    let mdc = CreateCompatibleDC(screen);
-    ReleaseDC(ptr::null_mut(), screen);
-    let old_bmp = SelectObject(mdc, bmp);
-    let size = SIZE { cx: wd, cy: ht };
-    let pt_src = POINT { x: 0, y: 0 };
-    GetWindowRect(h, &mut rc);
-    let mut pt_dst = POINT { x: rc.left, y: rc.top };
-    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-    #[allow(clippy::unnecessary_mut_passed)] // windows-sys declares *mut POINT / *mut SIZE here
-    UpdateLayeredWindow(h, ptr::null_mut(), &mut pt_dst, &size, mdc, &pt_src, 0, &blend, ULW_ALPHA);
-    SelectObject(mdc, old_bmp);
-    DeleteDC(mdc);
-    DeleteObject(bmp);
+    present(h, &mut surf, wd, ht);
     }
 }

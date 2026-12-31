@@ -108,6 +108,14 @@ pub(crate) fn tab_at(layout: &TitleLayout, pt: POINT) -> Option<usize> {
     layout.tabs.iter().position(|r| pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom)
 }
 
+/// The sheet a hover over the tab strip should switch to: a tab other than `active` under `pt` when hover switching
+/// is enabled. None on gaps, controls and the active tab itself.
+pub(crate) fn hover_switch_index(layout: &TitleLayout, active: usize, pt: POINT, enabled: bool) -> Option<usize> {
+    if !enabled { return None; }
+    let k = tab_at(layout, pt)?;
+    (k != active).then_some(k)
+}
+
 /// The insertion slot for a pointer over the tab strip: before the first tab whose centre lies past it on the tab axis.
 pub(crate) fn insert_slot(layout: &TitleLayout, pt: POINT) -> usize {
     let axis = if layout.horizontal { pt.x } else { pt.y };

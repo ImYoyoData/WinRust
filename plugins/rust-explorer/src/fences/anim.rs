@@ -22,7 +22,7 @@ pub(crate) fn in_geometry() -> bool { IN_GEOMETRY.with(|c| c.get()) }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Anim {
-    /// Linear 0..1 fold progress: 0 = title bar only, 1 = fully expanded. Always 1 unless a collapsed fence animates.
+    /// Linear 0..1 fold progress: 0 = thin seam only, 1 = fully expanded. Always 1 unless a collapsed fence animates.
     pub(crate) fold: f32,
     /// Temporary expansion while the pointer is over a collapsed fence.
     pub(crate) hover_expand: bool,
@@ -57,17 +57,20 @@ pub(crate) fn step_toward(cur: f32, target: f32, dt_ms: f32, duration_ms: f32) -
     if cur < target { (cur + d).min(target) } else if cur > target { (cur - d).max(target) } else { cur }
 }
 
-/// Pure: the visible window height for a stored height at fold progress (eased). Collapsed is the title bar only.
+/// Height of a collapsed fence: a thin seam at the top of where the fence sits, hover expands it back.
+pub(crate) fn fold_strip_h() -> i32 { sc(6).max(3) }
+
+/// Pure: the visible window height for a stored height at fold progress (eased). Collapsed is a thin seam.
 pub(crate) fn fold_height(stored_h: i32, progress: f32) -> i32 {
-    let min = title_h();
+    let min = fold_strip_h();
     if stored_h <= min { return stored_h; }
     let p = ui::ease(progress.clamp(0.0, 1.0));
     min + (((stored_h - min) as f32) * p).round() as i32
 }
 
-/// Pure: the window's current display rect (top-anchored; collapsed keeps the title bar visible).
+/// Pure: the window's current display rect (top-anchored; collapsed is a thin seam at the fence's top edge).
 pub(crate) fn display_rect(stored: RECT, progress: f32) -> RECT {
-    let h = fold_height(stored.bottom - stored.top, progress).max(title_h().min(stored.bottom - stored.top));
+    let h = fold_height(stored.bottom - stored.top, progress).max(fold_strip_h().min(stored.bottom - stored.top));
     RECT { left: stored.left, top: stored.top, right: stored.right, bottom: stored.top + h }
 }
 
@@ -179,7 +182,7 @@ pub(crate) unsafe fn on_capture_released(h: HWND, i: usize) {
     if start { ensure_timer(h); }
 }
 
-/// Toggles a fence between collapsed (title bar only, hover expands) and expanded; persists the choice.
+/// Toggles a fence between collapsed (thin seam, hover expands) and expanded; persists the choice.
 pub(crate) unsafe fn toggle_collapsed(h: HWND, i: usize) {
     unsafe {
         if let Ok(mut fences) = FENCES.lock() {
