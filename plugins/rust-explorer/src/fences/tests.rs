@@ -40,11 +40,12 @@
     fn only_a_tab_itself_is_a_drop_tab() {
         ui::set_dpi(96);
         let layout = title_layout(400, 2, 0);
-        assert_eq!(tab_at(&layout, layout.tabs[0].left + 1), Some(0));
-        assert_eq!(tab_at(&layout, layout.tabs[1].left + 1), Some(1));
-        assert_eq!(tab_at(&layout, 0), None);
+        let at = |r: RECT| POINT { x: r.left + 1, y: r.top + 1 };
+        assert_eq!(tab_at(&layout, at(layout.tabs[0])), Some(0));
+        assert_eq!(tab_at(&layout, at(layout.tabs[1])), Some(1));
+        assert_eq!(tab_at(&layout, POINT { x: 0, y: 0 }), None);
         let plus = control_rect(&layout, TitleControl::Plus);
-        assert_eq!(tab_at(&layout, plus.left + 1), None);
+        assert_eq!(tab_at(&layout, at(plus)), None);
         assert_eq!(control_at(&layout, POINT { x: plus.left + 2, y: plus.top + 2 }), Some(TitleControl::Plus));
         assert_eq!(control_at(&layout, POINT { x: layout.tabs[0].left + 2, y: layout.tabs[0].top + 2 }), None);
     }
@@ -172,20 +173,21 @@
     fn drop_slots_use_tab_centres_and_tear_off_fences_stay_on_screen() {
         ui::set_dpi(96);
         let layout = title_layout(400, 3, 0);
-        let centre = |k: usize| layout.tabs[k].left + tab_width(k) / 2;
-        assert_eq!(insert_slot(&layout, 0), 0);
+        let centre = |k: usize| POINT { x: layout.tabs[k].left + tab_width(k) / 2, y: layout.tabs[k].top + 2 };
+        assert_eq!(insert_slot(&layout, POINT { x: 0, y: layout.tabs[0].top + 2 }), 0);
         assert_eq!(insert_slot(&layout, centre(0)), 0);
-        assert_eq!(insert_slot(&layout, centre(0) + 1), 1);
-        assert_eq!(insert_slot(&layout, centre(1) - 1), 1);
-        assert_eq!(insert_slot(&layout, centre(2) + 1), 3);
-        assert_eq!(insert_slot(&layout, 10_000), 3);
+        assert_eq!(insert_slot(&layout, POINT { x: centre(0).x + 1, y: centre(0).y }), 1);
+        assert_eq!(insert_slot(&layout, POINT { x: centre(1).x - 1, y: centre(1).y }), 1);
+        assert_eq!(insert_slot(&layout, POINT { x: centre(2).x + 1, y: centre(2).y }), 3);
+        assert_eq!(insert_slot(&layout, POINT { x: 10_000, y: centre(2).y }), 3);
         assert_eq!(reorder_index(0, 0), None);
         assert_eq!(reorder_index(0, 1), None);
         assert_eq!(reorder_index(0, 2), Some(1));
         assert_eq!(reorder_index(2, 0), Some(0));
         assert_eq!(reorder_index(2, 2), None);
         assert_eq!(reorder_index(2, 3), None);
-        assert!(marker_x(&layout, 0) < marker_x(&layout, 1) && marker_x(&layout, 1) < marker_x(&layout, 3));
+        let mx = |s| marker_rect(&layout, s).left;
+        assert!(mx(0) < mx(1) && mx(1) < mx(3));
         assert!(!drag_passed(4, -4, 4, 4));
         assert!(drag_passed(5, 0, 4, 4));
         assert!(drag_passed(0, -5, 4, 4));
@@ -226,22 +228,34 @@
     fn minimum_width_is_bounded_and_many_tabs_scroll_instead_of_pushing_controls_out() {
         ui::set_dpi(96);
         let controls = 3 * sc(CTRL_W) + 2 * sc(TAB_GAP);
-        let expected = sc(TITLE_INSET) + tab_width(0) + sc(TAB_GAP) + sc(TAB_DRAG_GAP) + controls + sc(EDGE).max(6) + sc(TITLE_INSET);
+        let expected = sc(TITLE_INSET) + sc(48) + sc(TAB_DRAG_GAP) + controls + sc(EDGE).max(6) + sc(TITLE_INSET);
         assert_eq!(min_fence_width(1), expected);
         assert_eq!(min_fence_width(5), expected, "extra tabs never widen the fence");
         assert_eq!(min_fence_width(32), expected);
+        assert!(min_fence_width_at(TabPos::Left) > expected && min_fence_width_at(TabPos::Right) > expected);
         // every pinned control stays reachable even when 32 categories overflow the strip
         let layout = title_layout(expected, 32, 0);
         assert!(layout.max_scroll > 0, "many tabs overflow into the scrollable strip");
         for c in [TitleControl::Fold, TitleControl::Lock, TitleControl::Plus] {
             let r = control_rect(&layout, c);
-            assert!(r.left >= sc(TITLE_INSET), "{c:?} inside the title bar");
+            assert!(r.left >= sc(TITLE_INSET), "{c:?} inside the title row");
             assert!(r.right <= expected - sc(EDGE).max(6), "{c:?} clear of the right resize grip");
         }
         assert_eq!(control_at(&layout, POINT { x: layout.controls[0].1.left + 1, y: layout.controls[0].1.top + 1 }), Some(TitleControl::Fold));
         // the whole tab bar is one tab plus the controls: a many-category fence fits a narrow screen
         ui::set_dpi(192);
         assert_eq!(min_fence_width(32), 2 * expected);
+        // horizontal tabs sit in a second row below the title, not inside it
+        ui::set_dpi(96);
+        let l = fence_layout(400, 300, 2, 0, TabPos::Top);
+        assert!(l.tabs[0].top >= title_h(), "tabs start below the title row");
+        assert!(l.body.top >= l.tabs[0].bottom, "body starts below the tab row");
+        let side = fence_layout(400, 300, 2, 0, TabPos::Left);
+        assert!(side.tabs[0].left < side.body.left && side.body.left > 0);
+        let right = fence_layout(400, 300, 2, 0, TabPos::Right);
+        assert!(right.tabs[0].right > right.body.right && right.body.right < 400);
+        let bottom = fence_layout(400, 300, 2, 0, TabPos::Bottom);
+        assert!(bottom.tabs[0].top >= bottom.body.bottom);
     }
 
     #[test]
@@ -251,7 +265,7 @@
         for k in 0..5 { s.push_str(&format!("sheet\t{k}\titems\ticons\t100\n")); }
         let fences = load_text(&s);
         assert_eq!(fences.len(), 1);
-        assert_eq!(fences[0].w, min_fence_width(5));
+        assert_eq!(fences[0].w, min_fence_width_at(TabPos::Top));
         assert_eq!(fences[0].h, sc(80));
     }
 
@@ -681,20 +695,24 @@
         sh.scale = 100;
         sh.items = (0..30).map(|k| format!("I{k}")).collect();
         let w = 800;
+        let body = body_rect(w, 600, TabPos::Top);
         let (_, cw, ch) = crate::desk_metrics::desktop_metrics(sh.scale);
         let (cw, ch) = (sc(cw).max(1), sc(ch).max(1));
-        let cols = ((w - PAD * 2) / cw).max(1) as usize;
-        let top = PAD + title_h();
+        let avail = ((body.right - body.left) - PAD * 2).max(1);
+        let cols = (avail / cw).max(1) as usize;
+        let cell_w = (avail / cols as i32).max(cw);
+        let top = body.top + PAD;
         assert!(cols >= 2);
-        assert_eq!(item_drop_index(&sh, w, POINT { x: PAD + 1, y: top + 1 }, 30), Some(0));
-        assert_eq!(item_drop_index(&sh, w, POINT { x: PAD + cw + 1, y: top + 1 }, 30), Some(1));
-        assert_eq!(item_drop_index(&sh, w, POINT { x: PAD + 1, y: top + ch + 1 }, 30), Some(cols));
-        assert_eq!(item_drop_index(&sh, w, POINT { x: w + 500, y: top + ch * 50 }, 30), Some(29)); // empty trailing cell -> end
-        assert_eq!(item_drop_index(&sh, w, POINT { x: 20, y: top - 1 }, 30), None); // title bar is not a drop target
+        let x0 = body.left + PAD;
+        assert_eq!(item_drop_index(&sh, w, POINT { x: x0 + 1, y: top + 1 }, 30), Some(0));
+        assert_eq!(item_drop_index(&sh, w, POINT { x: x0 + cell_w + 1, y: top + 1 }, 30), Some(1));
+        assert_eq!(item_drop_index(&sh, w, POINT { x: x0 + 1, y: top + ch + 1 }, 30), Some(cols));
+        assert_eq!(item_drop_index(&sh, w, POINT { x: body.right - 1, y: top + ch * 50 }, 30), Some(29)); // empty trailing cell -> end
+        assert_eq!(item_drop_index(&sh, w, POINT { x: x0 + 2, y: body.top - 1 }, 30), None); // header is not a drop target
         sh.view = View::List;
-        assert_eq!(item_drop_index(&sh, w, POINT { x: 200, y: top + 2 }, 30), Some(0));
-        assert_eq!(item_drop_index(&sh, w, POINT { x: 200, y: top + sc(ROW) * 2 + 2 }, 30), Some(2));
-        assert_eq!(item_drop_index(&sh, w, POINT { x: 200, y: top + sc(ROW) * 99 }, 30), Some(29));
+        assert_eq!(item_drop_index(&sh, w, POINT { x: x0 + 200, y: top + 2 }, 30), Some(0));
+        assert_eq!(item_drop_index(&sh, w, POINT { x: x0 + 200, y: top + sc(ROW) * 2 + 2 }, 30), Some(2));
+        assert_eq!(item_drop_index(&sh, w, POINT { x: x0 + 200, y: top + sc(ROW) * 99 }, 30), Some(29));
     }
 
     #[test]
@@ -791,13 +809,13 @@
         assert_eq!(tab_text_color(&c, true, false, false), c.text);
 
         let tab = RECT { left: 10, top: 4, right: 90, bottom: 28 };
-        let ind = tab_indicator_rect(tab, true, true, false).expect("multi-sheet active tab gets an accent indicator");
+        let ind = tab_indicator_rect(tab, true, true, false, true).expect("multi-sheet active tab gets an accent indicator");
         assert!(ind.left > tab.left && ind.right < tab.right);
         assert_eq!(ind.bottom, tab.bottom);
         assert!(ind.bottom > ind.top);
-        assert!(tab_indicator_rect(tab, false, true, false).is_none());
-        assert!(tab_indicator_rect(tab, true, false, false).is_none());
-        assert!(tab_indicator_rect(tab, true, true, true).is_none());
+        assert!(tab_indicator_rect(tab, false, true, false, true).is_none());
+        assert!(tab_indicator_rect(tab, true, false, false, true).is_none());
+        assert!(tab_indicator_rect(tab, true, true, true, true).is_none());
     }
 
     #[test]
@@ -819,7 +837,7 @@
         assert_eq!(alpha(Some(50), 100, false, false), 84);
         assert_eq!(alpha(Some(0), 100, true, true), fence_drag_alpha(0) as u32);
         let tab = RECT { left: 10, top: 4, right: 90, bottom: 28 };
-        assert!(tab_indicator_rect(tab, true, true, false).is_some());
+        assert!(tab_indicator_rect(tab, true, true, false, true).is_some());
     }
 
     #[test]
@@ -1053,9 +1071,10 @@
         sh.view = View::List;
         sh.items = (0..40).map(|k| format!("item{k}")).collect();
         let w = 300;
-        let h = title_h() + sc(ROW) * 6 + PAD * 2;
-        let content = content_height(&sh, w);
-        let max = max_scroll(&sh, w, h);
+        let h = title_h() + tab_row_h() + sc(ROW) * 6 + PAD * 2;
+        let body = body_rect(w, h, TabPos::Top);
+        let content = content_height(&sh, body);
+        let max = max_scroll(&sh, body);
         assert!(max > 0);
         let (n0, rest) = wheel_notches(0, 60);
         assert_eq!((n0, rest), (0, 60), "part of a notch accumulates");
@@ -1074,34 +1093,35 @@
         assert_eq!(p0, 0);
         assert_eq!(p1, sc(100) - l0);
         assert!(thumb_geometry(sc(100), sc(100), sc(100), 0).is_none(), "no scrollbar when everything fits");
-        assert!(scrollbar_rects(w, h, content, 0).is_some());
-        let scroll = clamp_scroll(list_slot(10).0 - title_h() - sc(4), Some(&sh), w, h);
-        let (y10, _) = list_slot_scroll(10, scroll);
-        assert!(y10 >= title_h());
-        assert_eq!(item_at_scroll(POINT { x: PAD + sc(28), y: y10 + sc(ROW) / 2 }, &sh, w, 40, scroll), Some(10));
-        assert_eq!(item_at_scroll(POINT { x: PAD + sc(28), y: title_h() - 1 }, &sh, w, 40, scroll), None);
-        assert!(marquee_hits_scroll(&sh, w, POINT { x: PAD + 2, y: y10 + 2 }, POINT { x: PAD + sc(80), y: y10 + sc(ROW) - 2 }, scroll).contains(&10));
-        assert_eq!(item_drop_index_scroll(&sh, w, POINT { x: 100, y: y10 + 1 }, 40, scroll), Some(10));
+        assert!(scrollbar_rects(body, content, 0).is_some());
+        let scroll = clamp_scroll(list_slot(10).0 - body.top - sc(4), Some(&sh), w, h, TabPos::Top);
+        let (y10, _) = list_slot_scroll(10, body, scroll);
+        assert!(y10 >= body.top);
+        assert_eq!(item_at_scroll(POINT { x: body.left + PAD + sc(28), y: y10 + sc(ROW) / 2 }, &sh, body, 40, scroll), Some(10));
+        assert_eq!(item_at_scroll(POINT { x: body.left + PAD + sc(28), y: body.top - 1 }, &sh, body, 40, scroll), None);
+        assert!(marquee_hits_scroll(&sh, body, POINT { x: body.left + PAD + 2, y: y10 + 2 }, POINT { x: body.left + PAD + sc(80), y: y10 + sc(ROW) - 2 }, scroll).contains(&10));
+        assert_eq!(item_drop_index_scroll(&sh, body, POINT { x: body.left + 100, y: y10 + 1 }, 40, scroll), Some(10));
         sh.items.truncate(2);
-        assert_eq!(clamp_scroll(999, Some(&sh), w, h), 0, "scroll clamps when items disappear");
+        assert_eq!(clamp_scroll(999, Some(&sh), w, h, TabPos::Top), 0, "scroll clamps when items disappear");
     }
 
     #[test]
     fn tabs_scroll_to_keep_the_active_sheet_visible() {
         ui::set_dpi(96);
         let n = 8;
+        let h = 300;
         let w = min_fence_width(n);
         let first = title_layout(w, n, 0);
         assert!(first.max_scroll > 0, "8 tabs overflow a minimum-width fence");
         assert!(first.tabs[n - 1].right > first.strip.right);
-        let scrolled = ensure_active_visible(w, n, n - 1, 0);
-        let last = title_layout(w, n, scrolled);
+        let scrolled = ensure_active_visible(w, h, n, n - 1, 0, TabPos::Top);
+        let last = fence_layout(w, h, n, scrolled, TabPos::Top);
         assert!(last.tabs[n - 1].left >= last.strip.left && last.tabs[n - 1].right <= last.strip.right, "last active tab scrolls into view");
-        let back = ensure_active_visible(w, n, 0, scrolled);
-        let shown = title_layout(w, n, back);
+        let back = ensure_active_visible(w, h, n, 0, scrolled, TabPos::Top);
+        let shown = fence_layout(w, h, n, back, TabPos::Top);
         assert!(shown.tabs[0].left >= shown.strip.left && shown.tabs[0].right <= shown.strip.right);
-        assert_eq!(tab_at(&shown, shown.tabs[0].left + 2), Some(0));
-        let mid = last.tabs[3].left + tab_width(3) / 2;
+        assert_eq!(tab_at(&shown, POINT { x: shown.tabs[0].left + 2, y: shown.tabs[0].top + 2 }), Some(0));
+        let mid = POINT { x: last.tabs[3].left + tab_width(3) / 2, y: last.tabs[3].top + 2 };
         let slot = insert_slot(&last, mid);
         assert!(slot <= n);
         for s in [0, last.max_scroll] {

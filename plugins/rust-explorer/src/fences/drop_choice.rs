@@ -113,19 +113,20 @@ pub(crate) fn choice_hit(w: i32, h: i32, pt: POINT) -> Option<DropAction> {
 /// folder item is a target; a file, a gap or the title is not.
 #[cfg(test)]
 pub(crate) fn folder_for_drop(sheet: &Sheet, w: i32, h: i32, pt: POINT, is_dir: impl Fn(&Path) -> bool) -> Option<(PathBuf, RECT)> {
-    folder_for_drop_scroll(sheet, w, h, pt, 0, is_dir)
+    let body = body_rect(w, h, TabPos::Top);
+    folder_for_drop_in_body(sheet, RECT { left: 0, top: 0, right: w, bottom: h }, body, pt, 0, is_dir)
 }
 
-/// The same, taking the active sheet's vertical scroll offset.
-pub(crate) fn folder_for_drop_scroll(sheet: &Sheet, w: i32, h: i32, pt: POINT, scroll: i32, is_dir: impl Fn(&Path) -> bool) -> Option<(PathBuf, RECT)> {
-    if pt.x < 0 || pt.y < 0 || pt.x >= w || pt.y >= h { return None; }
-    if let Some(k) = item_at_scroll(pt, sheet, w, sheet.items.len(), scroll) {
+/// The same, inside a fence's content area `body` and taking the active sheet's vertical scroll offset.
+pub(crate) fn folder_for_drop_in_body(sheet: &Sheet, client: RECT, body: RECT, pt: POINT, scroll: i32, is_dir: impl Fn(&Path) -> bool) -> Option<(PathBuf, RECT)> {
+    if pt.x < client.left || pt.y < client.top || pt.x >= client.right || pt.y >= client.bottom { return None; }
+    if let Some(k) = item_at_scroll(pt, sheet, body, sheet.items.len(), scroll) {
         let path = item_path(sheet, &sheet.items[k]);
         if is_dir(&path) {
-            return Some((path, anchor_for_item_scroll(k, w, sheet, scroll)));
+            return Some((path, anchor_for_item_scroll(k, body, sheet, scroll)));
         }
     }
-    sheet.dir().filter(|_| pt.y >= title_h()).cloned().map(|dir| (dir, RECT { left: pt.x, top: pt.y, right: pt.x + 1, bottom: pt.y + 1 }))
+    sheet.dir().filter(|_| pt.x >= body.left && pt.x < body.right && pt.y >= body.top && pt.y < body.bottom).cloned().map(|dir| (dir, RECT { left: pt.x, top: pt.y, right: pt.x + 1, bottom: pt.y + 1 }))
 }
 
 /// The paths a drop can act on: never a folder into itself or one of its descendants; a move also skips what is

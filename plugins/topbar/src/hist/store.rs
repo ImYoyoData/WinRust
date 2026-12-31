@@ -86,11 +86,11 @@ pub fn push(v: &mut Vec<Entry>, content: Content) {
         _ => {}
     }
     let next_order = v.iter().map(|e| e.order).max().unwrap_or_default() + 1;
-    let (pinned, protected, order) = v.iter().position(|e| e.content == content).map(|i| {
+    let (pinned, protected, category, order) = v.iter().position(|e| e.content == content).map(|i| {
         let old = v.remove(i);
-        (old.pinned, old.protected, if old.pinned { old.order } else { next_order })
-    }).unwrap_or((false, false, next_order));
-    v.push(Entry { content, pinned, protected, order });
+        (old.pinned, old.protected, old.category, if old.pinned { old.order } else { next_order })
+    }).unwrap_or((false, false, String::new(), next_order));
+    v.push(Entry { content, pinned, protected, order, category });
     by_recency(v);
     trim(v);
 }
@@ -107,6 +107,48 @@ pub(super) fn toggle_pin(v: &mut [Entry], idx: usize) {
         entry.pinned = !entry.pinned;
         by_recency(v);
     }
+}
+
+/// Files or renames the category of a pinned entry. Categories are trimmed and capped; an empty name clears it.
+pub(super) fn set_category(v: &mut [Entry], idx: usize, text: &str) {
+    let clean: String = text.trim().chars().filter(|c| !c.is_control()).take(MAX_CATEGORY_CHARS).collect();
+    if let Some(entry) = v.get_mut(idx) {
+        entry.category = clean;
+    }
+}
+
+/// Moves the pinned entry at `from` to `to` (both positions among pinned entries, in display order) and rewrites
+/// pinned orders so the new arrangement survives the next recency sort and restart. Unpinned entries stay in place.
+pub(super) fn reorder_pinned(v: &mut Vec<Entry>, from: usize, to: usize) -> bool {
+    let pinned_count = v.iter().filter(|e| e.pinned).count();
+    if from >= pinned_count || to > pinned_count { return false; }
+    let at = if to > from { to - 1 } else { to };
+    if at == from { return false; }
+    let mut pinned: Vec<Entry> = Vec::with_capacity(pinned_count);
+    let mut rest: Vec<Entry> = Vec::with_capacity(v.len() - pinned_count);
+    for e in v.drain(..) {
+        if e.pinned { pinned.push(e); } else { rest.push(e); }
+    }
+    let moved = pinned.remove(from);
+    pinned.insert(at.min(pinned.len()), moved);
+    let base = rest.iter().map(|e| e.order).max().unwrap_or(0) + pinned.len() as u64 + 1;
+    for (i, e) in pinned.iter_mut().enumerate() {
+        e.order = base.saturating_sub(i as u64);
+    }
+    v.extend(pinned);
+    v.extend(rest);
+    true
+}
+
+/// Distinct category names of pinned entries, sorted case-insensitively for stable filter chips.
+pub(super) fn categories(v: &[Entry]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for e in v.iter().filter(|e| e.pinned) {
+        let c = e.category.trim();
+        if !c.is_empty() && !out.iter().any(|x| x == c) { out.push(c.to_string()); }
+    }
+    out.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
+    out
 }
 
 /// Removes a single entry by index.

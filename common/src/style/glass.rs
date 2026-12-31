@@ -24,9 +24,9 @@ pub struct GlassCfg {
     /// The dock stays on top of an app that fills the screen (off: it slides away there and comes back when the
     /// pointer reaches the bottom edge).
     pub float: bool,
-    /// A dock that slides away leaves a notch at the screen's bottom edge: the running apps' icons and the time
-    /// (off: nothing is left of it).
-    pub shelf: bool,
+    /// What the auto-hidden dock leaves behind: 0 = nothing (slides away completely), 1 = a shrink/notch miniature
+    /// with the running apps and clock, 2 = a thin line at the bottom edge. Old `shelf` files map to 1/0.
+    pub hide_style: u8,
     /// The dock's app icons, logical px (0: as the icon size setting has them, 30 to 38).
     pub icon: u8,
     /// The dock's height, logical px (0: the icon and 9 more, as before the two were set apart).
@@ -94,7 +94,7 @@ pub fn start_links(mask: u32) -> Vec<usize> {
     (0..START_LINKS.len()).filter(|i| mask & (1 << i) != 0).collect()
 }
 
-pub const GLASS_DEFAULT: GlassCfg = GlassCfg { liquid: true, tint: 35, clarity: 35, appearance: 2, search: 1, taskview: true, bell: true, fill: false, float: false, shelf: true, icon: 0, dock: 0, favorites: true, rows: 2, dots: true, seconds: false, font: 0, round: 60, recent: 6, links: START_LINKS_DEFAULT, store: false, look: 2, mostused: true, kbd: 0 };
+pub const GLASS_DEFAULT: GlassCfg = GlassCfg { liquid: true, tint: 35, clarity: 35, appearance: 2, search: 1, taskview: true, bell: true, fill: false, float: false, hide_style: 1, icon: 0, dock: 0, favorites: true, rows: 2, dots: true, seconds: false, font: 0, round: 60, recent: 6, links: START_LINKS_DEFAULT, store: false, look: 2, mostused: true, kbd: 0 };
 
 /// The sizes the settings offer for the dock's app icons and for its height, logical px: XS to XL.
 pub const DOCK_ICONS: [u8; 5] = [24, 28, 32, 35, 38];
@@ -167,7 +167,8 @@ pub(super) fn parse_glass_over(mut c: GlassCfg, text: &str) -> GlassCfg {
             "bell" => c.bell = n != 0,
             "fill" => c.fill = n != 0,
             "float" => c.float = n != 0,
-            "shelf" => c.shelf = n != 0,
+            "shelf" => if n == 0 { c.hide_style = 0 } else if c.hide_style == 0 { c.hide_style = 1 },
+            "hide_style" => c.hide_style = n.min(2) as u8,
             "icon" => c.icon = if n == 0 { 0 } else { n.clamp(20, 44) as u8 },
             "dock" => c.dock = if n == 0 { 0 } else { n.clamp(30, 56) as u8 },
             "favorites" => c.favorites = n != 0,
@@ -190,8 +191,8 @@ pub(super) fn parse_glass_over(mut c: GlassCfg, text: &str) -> GlassCfg {
 
 pub fn glass_text(c: &GlassCfg) -> String {
     format!(
-        "liquid={}\ntint={}\nclarity={}\nappearance={}\nsearch={}\ntaskview={}\nbell={}\nfill={}\nfloat={}\nshelf={}\nicon={}\ndock={}\nfavorites={}\nrows={}\ndots={}\nseconds={}\nfont={}\nround={}\nrecent={}\nlinks={}\nstore={}\nlook={}\nmostused={}\nkbd={}\n",
-        c.liquid as u8, c.tint, c.clarity, c.appearance, c.search, c.taskview as u8, c.bell as u8, c.fill as u8, c.float as u8, c.shelf as u8, c.icon, c.dock, c.favorites as u8, c.rows, c.dots as u8, c.seconds as u8, c.font, c.round, c.recent, c.links, c.store as u8, c.look, c.mostused as u8, c.kbd
+        "liquid={}\ntint={}\nclarity={}\nappearance={}\nsearch={}\ntaskview={}\nbell={}\nfill={}\nfloat={}\nshelf={}\nhide_style={}\nicon={}\ndock={}\nfavorites={}\nrows={}\ndots={}\nseconds={}\nfont={}\nround={}\nrecent={}\nlinks={}\nstore={}\nlook={}\nmostused={}\nkbd={}\n",
+        c.liquid as u8, c.tint, c.clarity, c.appearance, c.search, c.taskview as u8, c.bell as u8, c.fill as u8, c.float as u8, (c.hide_style == 1) as u8, c.hide_style, c.icon, c.dock, c.favorites as u8, c.rows, c.dots as u8, c.seconds as u8, c.font, c.round, c.recent, c.links, c.store as u8, c.look, c.mostused as u8, c.kbd
     )
 }
 

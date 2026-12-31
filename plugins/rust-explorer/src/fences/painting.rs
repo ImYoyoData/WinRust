@@ -18,13 +18,23 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
     let hit_a = fence_hit_alpha(body_a);
     let mut surf = Surface::new(wd, ht);
     let title_h = title_h();
-    surf.fill_round(RECT { left: 0, top: 0, right: wd, bottom: ht }, desk_icons::argb(hit_a, c.body), sc(8));
+    let full = RECT { left: 0, top: 0, right: wd, bottom: ht };
+    if f.border {
+        let px = sc(1).max(1);
+        surf.fill_round(full, desk_icons::argb(fence_border_alpha(body_a), c.line), sc(8));
+        let inner = RECT { left: px, top: px, right: wd - px, bottom: ht - px };
+        if inner.right > inner.left && inner.bottom > inner.top {
+            surf.fill_round(inner, desk_icons::argb(hit_a, c.body), (sc(8) - px).max(0));
+        }
+    } else {
+        surf.fill_round(full, desk_icons::argb(hit_a, c.body), sc(8));
+    }
     let a_of = |colorref: u32| desk_icons::argb(body_a, colorref);
-    // the title bar: scrollable sheet tabs in the viewport and pinned fold / lock / "+" controls on the right
+    // the title row on top, the scrollable sheet tabs in their configured strip, and the pinned controls on the right
     let multi = f.sheets.len() > 1;
-    let tab_scroll = ensure_active_visible(wd, f.sheets.len(), f.active, f.tab_scroll.get());
+    let tab_scroll = ensure_active_visible(wd, ht, f.sheets.len(), f.active, f.tab_scroll.get(), f.tab_pos);
     if tab_scroll != f.tab_scroll.get() { f.tab_scroll.set(tab_scroll); }
-    let layout = title_layout(wd, f.sheets.len(), tab_scroll);
+    let layout = fence_layout(wd, ht, f.sheets.len(), tab_scroll, f.tab_pos);
     surf.clip = Some(layout.strip);
     for (k, tab) in layout.tabs.iter().enumerate() {
         let tab = *tab;
@@ -32,7 +42,7 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
         let picked = drag.is_some_and(|d| d.fence == i && d.from == k);
         let active = k == f.active;
         surf.fill_round(tab, tab_fill_argb(&c, body_a, setting, active, multi, picked), sc(4));
-        if let Some(ind) = tab_indicator_rect(tab, multi, active, picked) {
+        if let Some(ind) = tab_indicator_rect(tab, multi, active, picked, layout.horizontal) {
             surf.fill_round(ind, desk_icons::argb(235, c.accent), (ind.bottom - ind.top) / 2);
         } else if active && !picked && fence_active_cue(body_a) {
             // no upstream indicator outside multi-sheet fences: at low opacity the active tab's own fill is as
@@ -44,10 +54,8 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
     // while a sheet is dragged over a fence, an accent caret marks the gap where it will be inserted
     if let Some(SheetDrop::Fence { fence, slot }) = drag.and_then(|d| d.target) {
         if fence == i {
-            let mw = sc(2).max(2);
-            let x = marker_x(&layout, slot);
-            let marker = RECT { left: x - mw / 2, top: sc(4), right: x - mw / 2 + mw, bottom: title_h - sc(4) };
-            surf.fill_round(marker, desk_icons::argb(255, c.accent), mw);
+            let marker = marker_rect(&layout, slot);
+            surf.fill_round(marker, desk_icons::argb(255, c.accent), 0);
         }
     }
     surf.clip = None;
@@ -61,6 +69,15 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
     }
     let line = RECT { left: 0, top: title_h - sc(1), right: wd, bottom: title_h };
     surf.fill_round(line, a_of(c.line), 0);
+    if !layout.horizontal {
+        // vertical tab strip: subtle separator between the strip and the body
+        let sep = if f.tab_pos == TabPos::Left {
+            RECT { left: layout.body.left - sc(1).max(1), top: title_h, right: layout.body.left, bottom: ht }
+        } else {
+            RECT { left: layout.body.right, top: title_h, right: layout.body.right + sc(1).max(1), bottom: ht }
+        };
+        surf.fill_round(sep, a_of(c.line), 0);
+    }
 
     // Text is drawn exactly like the topbar's clock/date: native DirectWrite glyphs straight onto the surface. On a
     // translucent body the wallpaper sits behind the glyphs, so a halo of the opposite shade is stamped under them
@@ -143,6 +160,9 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
             else { surf.over(&px, sw, sh, sx, sy); }
         }
     };
+    // First row: the fence's main title. Second row (or bottom/side strip): its sheet tabs.
+    let title_r = RECT { left: layout.title.left + sc(2), top: layout.title.top, right: layout.title.right, bottom: layout.title.bottom - sc(1) };
+    text_at_styled(&mut surf, &f.title, title_r, c.text, true, true);
     surf.clip = Some(layout.strip);
     for (k, sh) in f.sheets.iter().enumerate() {
         let Some(&tab) = layout.tabs.get(k) else { continue };
@@ -160,29 +180,59 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
     let scroll = sync_fence_scroll(f, wd, f.h);
     let anim_state = f.anim.borrow().clone();
     let slide_dx = if anim_state.sheet_slide > 0.0 { (anim_state.slide_dir as f32 * ui::ease(anim_state.sheet_slide) * sc(24) as f32).round() as i32 } else { 0 };
-    let body = RECT { left: 0, top: title_h, right: wd, bottom: ht };
+    let body = layout.body;
     surf.clip = Some(body);
     let Some(sh) = f.sheets.get_mut(f.active) else { return };
     let big = sh.view == View::Icons;
     let n = sh.items.len();
     let mut is_dir = vec![false; n]; // current kind per item, reused for both label passes (never cached across paints)
     let sel_fill = if c.dark { style::mix(c.body, 0xFFFFFF, 0.14) } else { style::mix(c.body, 0x000000, 0.10) };
-    for k in 0..n {
-        let (x, y, cw, ch) = match sh.view {
-            View::Icons => { let (x, y, cw, ch) = icon_slot_scroll(k, rc.right, sh.scale, scroll); (x + slide_dx, y, cw, ch) }
-            View::List => { let (y, ch) = list_slot_scroll(k, scroll); (PAD + slide_dx, y, rc.right - PAD * 2, ch) }
-        };
-        if y + ch <= title_h || y >= ht { is_dir[k] = false; continue; }
+    let slot_of = |view: View, scale: u32, k: usize| -> (i32, i32, i32, i32) {
+        match view {
+            View::Icons => { let (x, y, cw, ch) = icon_slot_scroll(k, body, scale, scroll); (x + slide_dx, y, cw, ch) }
+            View::List => { let (y, ch) = list_slot_scroll(k, body, scroll); (body.left + PAD + slide_dx, y, body.right - body.left - PAD * 2, ch) }
+        }
+    };
+    let floating_pos = |k: usize| -> Option<(i32, i32)> {
+        let d = item_drag?;
+        if !selected.contains(&k) { return None; }
+        let anchor = *selected.iter().min()?;
+        let (ax, ay, ..) = slot_of(sh.view, sh.scale, anchor);
+        let (kx, ky, ..) = slot_of(sh.view, sh.scale, k);
+        Some((d.last_pt.x - d.grab_offset.0 + (kx - ax), d.last_pt.y - d.grab_offset.1 + (ky - ay)))
+    };
+    let drawn_slot = |k: usize, shift: bool| -> (i32, i32, i32, i32) {
+        let (mut x, mut y, cw, ch) = slot_of(sh.view, sh.scale, k);
+        if let Some((fx, fy)) = floating_pos(k) { (x, y) = (fx, fy); }
+        else if shift {
+            if let Some(name) = sh.items.get(k) {
+                if let Some(&(dx, dy)) = anim_state.item_shifts.get(name) { x += dx.round() as i32; y += dy.round() as i32; }
+            }
+        }
+        (x, y, cw, ch)
+    };
+    // Floating dragged icons are painted last so they stay above the items that shift out of their way.
+    let mut order: Vec<usize> = (0..n).filter(|&k| floating_pos(k).is_none()).collect();
+    order.extend((0..n).filter(|&k| floating_pos(k).is_some()));
+    for k in order {
+        let Some(name) = sh.items.get(k) else { continue };
+        let (bx, by, bcw, bch) = slot_of(sh.view, sh.scale, k);
         if drop_target == Some(k) {
             // destination cell for a manual drag within this sheet: accent wash behind the existing icon
-            surf.fill_round(RECT { left: x, top: y, right: x + cw, bottom: y + ch }, desk_icons::argb((body_a / 3).max(36), c.accent), sc(4));
+            surf.fill_round(RECT { left: bx, top: by, right: bx + bcw, bottom: by + bch }, desk_icons::argb((body_a / 3).max(36), c.accent), sc(4));
         }
-        if selected.contains(&k) {
+        let (x, y, cw, ch) = drawn_slot(k, true);
+        if y + ch <= body.top || y >= body.bottom || ch <= 0 { is_dir[k] = false; continue; }
+        let is_floating = floating_pos(k).is_some();
+        if selected.contains(&k) && !is_floating {
             // while dragging, dim the selection as feedback that it is picked up (for reorder or desktop release)
             let fill = if releasing { desk_icons::argb(fence_drag_alpha(body_a), sel_fill) } else { desk_icons::argb(fence_selection_alpha(body_a), sel_fill) };
             surf.fill_round(RECT { left: x, top: y, right: x + cw, bottom: y + ch }, fill, sc(4));
         }
-        let Some(name) = sh.items.get(k) else { continue };
+        if is_floating {
+            // subtle lift shadow under the icon following the pointer
+            surf.fill_round(RECT { left: x + sc(2), top: y + sc(3), right: x + cw + sc(2), bottom: y + ch + sc(3) }, desk_icons::argb(fence_drag_alpha(body_a), c.accent), sc(6));
+        }
         let (path, dir) = item_path_and_kind(sh, name);
         let key = path.to_string_lossy().into_owned();
         let mut idx = ICONS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key).map(|(_, v)| *v).unwrap_or(-1);
@@ -241,36 +291,32 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
         let icon_px = sc(sh.px());
         for k in expanded.into_iter().rev() {
             let Some(name) = sh.items.get(k) else { continue };
-            let (x, y, cw, ch) = icon_slot_scroll(k, rc.right, sh.scale, scroll);
-            let (x, y) = (x + slide_dx, y);
-            if y + ch <= title_h || y >= ht { continue; }
+            let (x, y, cw, ch) = drawn_slot(k, true);
+            if y + ch <= body.top || y >= body.bottom { continue; }
             let label_w = desk_alpha::label_max_width(icon_px, cw);
             let left = x + (cw - label_w) / 2;
             let tr = RECT { left, top: y + sc(4) + icon_px, right: left + label_w, bottom: y + ch };
             wrapped_text_at(&mut surf, &crate::shown_name(name, true, is_dir[k]), tr, c.text, usize::MAX);
         }
     }
-    if n == 0 && ht > title_h + sc(4) {
+    if n == 0 && body.bottom > body.top + sc(4) {
         let hint = if sh.dir().is_some() {
             t!("Папка пуста или недоступна", "Folder is empty or unavailable", ja: "フォルダーが空か利用できません", pt: "A pasta está vazia ou indisponível", zh: "文件夹为空或无法访问", es: "La carpeta está vacía o no está disponible", de: "Ordner ist leer oder nicht verfügbar", fr: "Dossier vide ou indisponible", tr: "Klasör boş veya kullanılamıyor", tw: "資料夾是空的或無法存取", ko: "폴더가 비어 있거나 사용할 수 없음", pl: "Folder jest pusty lub niedostępny")
         } else {
             t!("Перетащите сюда значки с рабочего стола", "Drop desktop icons here", ja: "デスクトップのアイコンをここへ", pt: "Solte ícones aqui", zh: "把桌面图标拖进来", es: "Arrastra iconos aquí", de: "Symbole hier ablegen", fr: "Déposez des icônes ici", tr: "Simgeleri buraya bırak", tw: "把桌面圖示拖進來", ko: "아이콘을 여기에 끌어놓기", pl: "Upuść tu ikony z pulpitu")
         };
-        let tr = RECT { left: PAD, top: title_h + PAD, right: rc.right - PAD, bottom: rc.bottom - PAD };
+        let tr = RECT { left: body.left + PAD, top: body.top + PAD, right: body.right - PAD, bottom: body.bottom - PAD };
         text_at(&mut surf, hint, tr, c.dim, false);
     }
     // a double-click pulse around the activated item's cell
     if let Some(k) = anim_state.pulse_item {
         if anim_state.pulse_t < 1.0 && k < n {
-            let (x, y, cw, ch) = match sh.view {
-                View::Icons => { let (x, y, cw, ch) = icon_slot_scroll(k, rc.right, sh.scale, scroll); (x + slide_dx, y, cw, ch) }
-                View::List => { let (y, ch) = list_slot_scroll(k, scroll); (PAD + slide_dx, y, rc.right - PAD * 2, ch) }
-            };
+            let (x, y, cw, ch) = slot_of(sh.view, sh.scale, k);
             pulse_ring(&mut surf, RECT { left: x, top: y, right: x + cw, bottom: y + ch }, anim_state.pulse_t, c.accent);
         }
     }
     // scroll bar on the right edge of the body while the active sheet overflows
-    if let Some((track, thumb, _)) = scrollbar_rects(wd, ht, content_height(sh, wd), scroll) {
+    if let Some((track, thumb, _)) = scrollbar_rects(body, content_height(sh, body), scroll) {
         let rad = ((track.right - track.left) / 2).max(1);
         surf.fill_round(track, desk_icons::argb((body_a / 2).max(30), c.line), rad);
         surf.fill_round(thumb, desk_icons::argb(225, c.dim), rad);

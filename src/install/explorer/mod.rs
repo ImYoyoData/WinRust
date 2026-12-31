@@ -189,6 +189,11 @@ pub(crate) fn rx_install() -> Result<(), String> {
     let sid = sid.as_str();
     ensure_user_hive_loaded(sid)?;
     let mut stopped = false;
+    // Was rs-shell already supervising this session? An update kills it below. When the direct shell is enabled,
+    // restarting with --overlay would refuse to run because HKCU\Winlogon\Shell already names rs-shell, leaving
+    // the session with a black desktop; in that case the real shell mode must be started again.
+    let direct_shell_was_running = !winrust_common::proc::pids("rs-shell.exe").is_empty();
+    let live_shell_set = std::sync::atomic::AtomicBool::new(false);
     let r = with_payload(&["rust-explorer.exe", "rs-shell.exe"], |d| {
         // an antivirus may delete a freshly unpacked exe: find out before the running copies are stopped
         for n in ["rust-explorer.exe", "rs-shell.exe"] {
@@ -198,6 +203,12 @@ pub(crate) fn rx_install() -> Result<(), String> {
             let _ = run("taskkill", &["/f", "/im", n]); // an update: a running exe cannot be overwritten
         }
         stopped = true;
+        // Wait until the old processes are really gone: starting the replacement while the old supervisor mutex
+        // (or file lock) is still held made the new rs-shell exit as a duplicate, leaving the desktop black.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < deadline && ["rs-shell.exe", "rust-explorer.exe"].iter().any(|n| !winrust_common::proc::pids(n).is_empty()) {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
         fs::create_dir_all(rx_dir()).map_err(|e| e.to_string())?;
         if first_setup && !setup_pending {
             reg_create_key(RX_STATE)?;
@@ -286,27 +297,46 @@ pub(crate) fn rx_install() -> Result<(), String> {
             apply_service_trim();
             remove_dword(RX_SETUP_PENDING)?;
         }
+        live_shell_set.store(shell_set, std::sync::atomic::Ordering::Relaxed);
         // the bar's Start panel and the search list Start Menu shortcuts only: without one rust-explorer has no entry (and no icon) there
         soft(tr!("installer.start_menu_shortcut_rust_explorer_was_no"), shortcut(&start_lnk("Rust Explorer"), &fm, ""));
-        // Start rs-shell --overlay for the current live session using the session user's normal token (next logon uses Winlogon\Shell);
+        let direct_restart = shell_set && direct_shell_was_running;
+        if !shell_set && direct_shell_was_running {
+            // The user switched to overlay/NativeDesktop while the direct shell was running: bring Explorer back too.
+            winrust_common::settings::ensure_explorer_shell();
+        }
+        // Start rs-shell for the current live session using the session user's normal token (next logon uses Winlogon\Shell);
         // `explorer.exe <shortcut>` is only the last-resort fallback.
         let lnk = rx_lnk();
         let _ = fs::create_dir_all(lnk.parent().unwrap());
-        soft(tr!("installer.overlay_is_not_running_now_it_starts_at"), shortcut(&lnk, &sh, "--overlay"));
-        if !(task_ok && crate::task::run("rs-overlay").is_ok())
-            && !winrust_common::launch::session_user_args(&sh, &["--overlay"])
+        soft(tr!("installer.overlay_is_not_running_now_it_starts_at"), shortcut(&lnk, &sh, "--overlay --force"));
+        if direct_restart {
+            // Direct shell mode: HKCU Shell already points at rs-shell for the next logon, but --overlay refuses to
+            // run beside it. Start the real shell mode again so the desktop/topbar come back in this session.
+            if !winrust_common::launch::session_user_args(&sh, &[]) {
+                let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(&lnk).spawn();
+            }
+        } else if !(task_ok && crate::task::run("rs-overlay").is_ok())
+            && !winrust_common::launch::session_user_args(&sh, &["--overlay", "--force"])
         {
             let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(&lnk).spawn();
         }
         Ok(())
     });
-    // An update that failed after the overlay was stopped (the antivirus took the new rs-shell.exe, a registry write was
+    // An update that failed after the shell was stopped (the antivirus took the new rs-shell.exe, a registry write was
     // denied): start the installed one again instead of leaving the session without its desktop until the next sign-in.
-    if r.is_err() && stopped && !first_setup && rx_dir().join("rs-shell.exe").is_file()
-        && crate::task::run("rs-overlay").is_err()
-        && !winrust_common::launch::session_user_args(&rx_dir().join("rs-shell.exe"), &["--overlay"])
-    {
-        let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(rx_lnk()).spawn();
+    if r.is_err() && stopped && !first_setup && rx_dir().join("rs-shell.exe").is_file() {
+        let sh = rx_dir().join("rs-shell.exe");
+        let live_direct = live_shell_set.load(std::sync::atomic::Ordering::Relaxed) && direct_shell_was_running;
+        if live_direct {
+            if !winrust_common::launch::session_user_args(&sh, &[]) {
+                let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(rx_lnk()).spawn();
+            }
+        } else if crate::task::run("rs-overlay").is_err()
+            && !winrust_common::launch::session_user_args(&sh, &["--overlay", "--force"])
+        {
+            let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(rx_lnk()).spawn();
+        }
     }
     r
 }

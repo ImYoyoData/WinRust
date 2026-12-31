@@ -8,6 +8,7 @@ pub(crate) const ANIM_TIMER_ID: usize = 0xFA11;
 const FOLD_MS: f32 = 180.0;
 const SLIDE_MS: f32 = 140.0;
 const PULSE_MS: f32 = 280.0;
+const ITEM_SHIFT_MS: f32 = 150.0;
 const FRAME_MS: u32 = 16;
 
 thread_local! {
@@ -33,12 +34,14 @@ pub(crate) struct Anim {
     /// Double-click pulse on an item cell.
     pub(crate) pulse_item: Option<usize>,
     pub(crate) pulse_t: f32,
+    /// Live reorder animation: per item name, the remaining pixel offset from its old cell to its new one.
+    pub(crate) item_shifts: std::collections::HashMap<String, (f32, f32)>,
     pub(crate) last_ms: u64,
 }
 
 impl Default for Anim {
     fn default() -> Anim {
-        Anim { fold: 1.0, hover_expand: false, hover_armed: true, sheet_slide: 0.0, slide_dir: 0, pulse_item: None, pulse_t: 1.0, last_ms: 0 }
+        Anim { fold: 1.0, hover_expand: false, hover_armed: true, sheet_slide: 0.0, slide_dir: 0, pulse_item: None, pulse_t: 1.0, item_shifts: std::collections::HashMap::new(), last_ms: 0 }
     }
 }
 
@@ -98,6 +101,7 @@ pub(crate) fn init_anim(f: &Fence) {
     a.sheet_slide = 0.0;
     a.pulse_item = None;
     a.pulse_t = 1.0;
+    a.item_shifts.clear();
     a.last_ms = ui::now();
 }
 
@@ -242,7 +246,16 @@ pub(crate) unsafe fn tick(h: HWND, i: usize) {
             if a.pulse_t >= 1.0 { a.pulse_t = 1.0; a.pulse_item = None; }
             changed = true;
         }
-        active = a.fold != target || a.sheet_slide > 0.0 || a.pulse_item.is_some();
+        if !a.item_shifts.is_empty() {
+            let k = (dt / ITEM_SHIFT_MS).clamp(0.0, 1.0);
+            for (dx, dy) in a.item_shifts.values_mut() {
+                *dx *= 1.0 - k;
+                *dy *= 1.0 - k;
+            }
+            a.item_shifts.retain(|_, (dx, dy)| dx.abs() > 0.5 || dy.abs() > 0.5);
+            changed = true;
+        }
+        active = a.fold != target || a.sheet_slide > 0.0 || a.pulse_item.is_some() || !a.item_shifts.is_empty();
     }
     if geometry { apply_geometry(h, i); }
     if changed { unsafe { InvalidateRect(h, ptr::null(), 0); } }

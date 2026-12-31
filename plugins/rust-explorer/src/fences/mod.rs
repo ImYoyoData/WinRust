@@ -25,13 +25,76 @@ const FILE: &str = "fences.txt";
 const WM_RENAME_TAB: u32 = crate::wm::WM_FENCE_RENAME; // the menu's "Rename this sheet": open the inline name box
 const WM_EDIT_KILL: u32 = crate::wm::WM_FENCE_EDIT_KILL; // the name box lost the focus: commit on the next message-loop turn
 const PROP_OLD_PROC: &str = "WinRustFenceEditOldProc";
-// the inline sheet-name box: the EDIT popup and the window procedure it replaced (the window procedure of the control)
-static TAB_EDIT: Mutex<(isize, isize, isize)> = Mutex::new((0, 0, 0)); // (edit hwnd, old wndproc, fence index)
+// the inline text box: the EDIT popup, the window procedure it replaced, fence index, and what it edits
+static TAB_EDIT: Mutex<(isize, isize, isize, EditKind)> = Mutex::new((0, 0, 0, EditKind::SheetTitle)); // (edit hwnd, old wndproc, fence index, kind)
 thread_local! { static EDIT_BRUSH: std::cell::Cell<HBRUSH> = const { std::cell::Cell::new(ptr::null_mut()) }; } // the name box's background, deleted with the box
 thread_local! { static EDIT_FONT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) }; } // the name box's HFONT, deleted with the box
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum View { Icons, List }
+
+/// Where the sheet tabs sit: below the fence title row, at the bottom, or a vertical column on either side.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum TabPos { #[default] Top, Bottom, Left, Right }
+
+impl TabPos {
+    pub(crate) fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "bottom" | "down" => TabPos::Bottom,
+            "left" => TabPos::Left,
+            "right" => TabPos::Right,
+            _ => TabPos::Top,
+        }
+    }
+    pub(crate) fn name(self) -> &'static str {
+        match self { TabPos::Top => "top", TabPos::Bottom => "bottom", TabPos::Left => "left", TabPos::Right => "right" }
+    }
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            TabPos::Top => t!("Сверху", "Top", ja: "上", pt: "Acima", zh: "顶部", es: "Arriba", de: "Oben", fr: "Haut", tr: "Üst", tw: "上方", ko: "위", uk: "Зверху", pl: "Góra"),
+            TabPos::Bottom => t!("Снизу", "Bottom", ja: "下", pt: "Abaixo", zh: "底部", es: "Abajo", de: "Unten", fr: "Bas", tr: "Alt", tw: "下方", ko: "아래", uk: "Знизу", pl: "Dół"),
+            TabPos::Left => t!("Слева", "Left", ja: "左", pt: "Esquerda", zh: "左侧", es: "Izquierda", de: "Links", fr: "Gauche", tr: "Sol", tw: "左側", ko: "왼쪽", uk: "Зліва", pl: "Lewa"),
+            TabPos::Right => t!("Справа", "Right", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", ko: "오른쪽", uk: "Справа", pl: "Prawa"),
+        }
+    }
+}
+
+/// Whether the frosted-glass blur behind a fence follows the automatic opacity rule, is forced on, or is off.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum GlassMode { #[default] Auto, On, Off }
+
+impl GlassMode {
+    pub(crate) fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "1" | "on" | "true" => GlassMode::On,
+            "2" | "off" | "false" => GlassMode::Off,
+            _ => GlassMode::Auto,
+        }
+    }
+    pub(crate) fn name(self) -> &'static str { match self { GlassMode::Auto => "auto", GlassMode::On => "on", GlassMode::Off => "off" } }
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            GlassMode::Auto => t!("Авто", "Auto", ja: "自動", pt: "Auto", zh: "自动", es: "Auto", de: "Auto", fr: "Auto", tr: "Otomatik", tw: "自動", ko: "자동", uk: "Авто", pl: "Auto"),
+            GlassMode::On => t!("Вкл", "On", ja: "オン", pt: "Ativado", zh: "开启", es: "Activado", de: "An", fr: "Activé", tr: "Açık", tw: "開啟", ko: "켜짐", uk: "Увімк.", pl: "Wł."),
+            GlassMode::Off => t!("Выкл", "Off", ja: "オフ", pt: "Desativado", zh: "关闭", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", ko: "꺼짐", uk: "Вимк.", pl: "Wył."),
+        }
+    }
+}
+
+/// An auto-sorting rule for a sheet: matching desktop files move into it when the user runs "Organize".
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Rule {
+    /// Lower-case extensions without a leading dot.
+    pub(crate) exts: Vec<String>,
+    /// Catch-all: everything no earlier rule claimed.
+    pub(crate) catch_all: bool,
+    /// Folders are left alone unless this is explicitly switched on.
+    pub(crate) include_dirs: bool,
+}
+
+pub(crate) fn default_fence_title() -> String {
+    t!("Группа", "Fence", ja: "収納", pt: "Cerca", zh: "收纳格", es: "Valla", de: "Fence", fr: "Fence", tr: "Çit", tw: "收納格", ko: "펜스", uk: "Група", pl: "Zagroda").to_string()
+}
 
 pub(crate) struct Sheet {
     title: String,
@@ -41,10 +104,12 @@ pub(crate) struct Sheet {
     watch: Option<mirror::FolderWatch>,
     view: View,
     scale: u32, // the icon size as a desktop size preset in percent (75/85/100/125): the same steps as the desktop's
+    /// Optional auto-organize rule (Dokumente/Medien/Andere or custom suffixes); mirrors ignore it.
+    rule: Option<Rule>,
 }
 
 impl Sheet {
-    fn new(title: &str) -> Sheet { Sheet { title: title.into(), items: vec![], folder: None, watch: None, view: View::Icons, scale: desktop::desktop_scale() } }
+    fn new(title: &str) -> Sheet { Sheet { title: title.into(), items: vec![], folder: None, watch: None, view: View::Icons, scale: desktop::desktop_scale(), rule: None } }
     fn dir(&self) -> Option<&PathBuf> { self.folder.as_ref() }
     /// The icon size in DIP: the desktop's own icon size for the sheet's preset (a new fence starts at the desktop's).
     fn px(&self) -> i32 { crate::desk_metrics::desktop_metrics(self.scale).0 }
@@ -90,7 +155,11 @@ pub(crate) struct Fence {
     collapsed: bool, // folded to the title bar; hover expands temporarily
     scroll: std::cell::Cell<i32>, // vertical item scroll of the active sheet
     wheel_rest: std::cell::Cell<i32>, // accumulated partial wheel notches
-    tab_scroll: std::cell::Cell<i32>, // horizontal scroll of the title tab strip
+    tab_scroll: std::cell::Cell<i32>, // scroll of the tab strip (horizontal or vertical according to tab_pos)
+    title: String, // main title on the first row
+    tab_pos: TabPos, // where the sheet tabs are placed
+    border: bool, // draw the outer border
+    glass: GlassMode, // frosted-glass blur override (Auto follows the opacity rule)
     anim: std::cell::RefCell<Anim>, // fold/slide/pulse animation state, runtime only
 }
 
@@ -102,7 +171,8 @@ impl Fence {
             sel: std::cell::RefCell::new(Selection::default()),
             opacity: None, locked: false, collapsed: false,
             scroll: std::cell::Cell::new(0), wheel_rest: std::cell::Cell::new(0),
-            tab_scroll: std::cell::Cell::new(0), anim: std::cell::RefCell::new(Anim::default()),
+            tab_scroll: std::cell::Cell::new(0), title: default_fence_title(), tab_pos: TabPos::Top, border: true, glass: GlassMode::Auto,
+            anim: std::cell::RefCell::new(Anim::default()),
         }
     }
 }
@@ -177,7 +247,7 @@ static SHEET_DRAG: Mutex<Option<SheetDrag>> = Mutex::new(None);
 
 /// A left press on a selected item of an items sheet. It stays a click until the pointer passes the drag threshold;
 /// then the whole selection can be dragged to another fence or tab, or to the bare desktop to release its membership.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub(crate) struct ItemDrag {
     fence: usize,
     item: usize,
@@ -186,6 +256,10 @@ pub(crate) struct ItemDrag {
     dragging: bool,
     collapse_on_up: bool, // plain click on one item of a multi-selection collapses to that item if no drag starts
     target: Option<usize>, // destination cell within the same sheet while dragging; None outside or over the selection
+    /// Pointer offset from the anchor item's cell top-left when the drag began, so dragged icons stay under the pointer.
+    grab_offset: (i32, i32),
+    /// Latest client pointer position, used to draw the dragged selection following the pointer.
+    last_pt: POINT,
 }
 static ITEM_DRAG: Mutex<Option<ItemDrag>> = Mutex::new(None);
 
@@ -227,6 +301,7 @@ mod item_move;
 mod window;
 mod drop_choice;
 mod ole_drop;
+mod rules;
 #[cfg(test)]
 mod tests;
 pub(crate) use persist::*;
@@ -255,3 +330,4 @@ pub(crate) use item_move::*;
 pub(crate) use window::*;
 pub(crate) use drop_choice::*;
 pub(crate) use ole_drop::*;
+pub(crate) use rules::*;

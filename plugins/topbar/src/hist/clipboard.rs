@@ -55,7 +55,10 @@ pub unsafe fn read_done() {
     if fresh.is_empty() {
         return;
     }
-    HIST.with_borrow_mut(|v| fresh.into_iter().for_each(|c| push(v, c)));
+    HIST.with_borrow_mut(|v| {
+        fresh.into_iter().for_each(|c| push(v, c));
+        saved::write(v);
+    });
     if let Some(hw) = PANEL.with_borrow(|p| p.as_ref().map(|s| s.hwnd)) {
         resize_and_repaint(hw);
     }

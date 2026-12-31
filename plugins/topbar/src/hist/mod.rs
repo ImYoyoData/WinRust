@@ -1,7 +1,9 @@
-//! Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied;
-//! Win+V opens a Windows 11-style clipboard panel with multi-line text cards, image previews, pin/unpin,
-//! individual remove, and clear all (preserving pinned and protected entries). In memory only, except the pinned texts
-//! (`saved.rs`, #3684), and copies a password manager marks as private are not kept.
+//! Win+V without Explorer (#171): the bar listens to the clipboard and keeps up to 500 recent texts, images and file
+//! lists; Win+V opens a Windows 11-style clipboard panel with multi-line text cards, image previews, pin/unpin,
+//! categories for pinned entries (filter chips, inline rename), drag reorder of pinned cards, individual remove, and
+//! clear all (preserving pinned and protected entries). The whole history is persisted encrypted under
+//! %LOCALAPPDATA%\WinRust (DPAPI), and copies a password manager marks as private are not kept; symbols/emoji survive
+//! preview, search and persistence intact.
 use std::{
     cell::{Cell, RefCell},
     mem::{size_of, zeroed},
@@ -15,7 +17,8 @@ use windows_sys::Win32::{
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
-pub(super) const MAX: usize = 25;
+pub(super) const MAX: usize = 500;
+pub(super) const MAX_CATEGORY_CHARS: usize = 24;
 pub(super) const CF_DIB: u32 = 8;
 pub(super) const CF_UNICODETEXT: u32 = 13;
 pub(super) const MAX_RAW_IMAGE_BYTES: usize = 128 * 1024 * 1024; // as copied: a 4K screen is 32 MB, two are 64
@@ -47,6 +50,8 @@ pub struct Entry {
     pub pinned: bool,
     protected: bool,
     order: u64,
+    /// Category a pinned entry is filed under; empty means uncategorized. Kept while unpinned so re-pinning remembers it.
+    pub(super) category: String,
 }
 
 impl Entry {
@@ -74,6 +79,26 @@ pub(super) enum Hit {
     Remove(usize),
     Protect(usize),
     Pin(usize),
+    /// Category label on a pinned card (opens inline category editing).
+    Category(usize),
+    /// Filter chip in the header: 0 = all, k+1 = categories[k].
+    Chip(usize),
+}
+
+/// A pinned card being dragged to another position in the pinned list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct CardDrag {
+    pub(super) from: usize, // place in HIST
+    pub(super) start_y: i32,
+    pub(super) cur_y: i32,
+    pub(super) moved: bool,
+}
+
+/// Inline category name editor on a pinned card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct CategoryEdit {
+    pub(super) idx: usize, // place in HIST
+    pub(super) text: String,
 }
 
 pub(super) struct PanelState {
@@ -86,7 +111,11 @@ pub(super) struct PanelState {
     pub(super) tracking: bool,
     pub(super) dragging: bool,
     pub(super) query: String,     // what was typed to search (#3397); empty: every card shows
+    pub(super) filter: Option<String>, // pinned category filter; None shows everything
+    pub(super) categories: Vec<String>, // distinct pinned categories, shown as filter chips
     pub(super) shown: Vec<usize>, // the places in HIST of the cards on show, in their order
+    pub(super) drag: Option<CardDrag>,
+    pub(super) cat_edit: Option<CategoryEdit>,
 }
 
 thread_local! {

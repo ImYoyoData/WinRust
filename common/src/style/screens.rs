@@ -6,7 +6,7 @@ use super::{glass::parse_glass_over, *};
 use std::{cell::Cell, path::PathBuf};
 
 /// What one dock can have of its own; the rest of `glass.txt` (Start, the font, the seconds) is one for all.
-const NAMES: [&str; 13] = ["liquid", "tint", "clarity", "appearance", "search", "taskview", "bell", "fill", "icon", "dock", "dots", "round", "look"];
+const NAMES: [&str; 14] = ["liquid", "tint", "clarity", "appearance", "search", "taskview", "bell", "fill", "icon", "dock", "dots", "round", "look", "hide_style"];
 
 /// The parts of another monitor's dock, and how it hides.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

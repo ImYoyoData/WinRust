@@ -48,10 +48,13 @@ fn main() {
     let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let code = match a.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => { if !bootstrap() && overlay_boot::claim_supervisor() { run_shell(); } 0 }
-        ["--overlay"] => {
+        ["--overlay"] | ["--overlay", "--force"] => {
+            let force = a.len() > 1;
             let safe = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows_sys::Win32::UI::WindowsAndMessaging::SM_CLEANBOOT) != 0 };
             let custom_shell = reg::get_text(WINLOGON, "Shell").is_some_and(|s| s.to_ascii_lowercase().contains("rs-shell.exe"));
-            if !safe && !custom_shell && !winrust_common::launch::leave_job() { overlay(); }
+            // `--force` is the installer restarting the live session: HKCU Shell already names rs-shell for the next
+            // logon, but this session may still need the overlay and desktop right now.
+            if !safe && (force || !custom_shell) && !winrust_common::launch::leave_job() { overlay(); }
             0
         }
         ["--dry-run"] => {

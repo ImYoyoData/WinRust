@@ -15,6 +15,22 @@ pub(crate) const M_COLLAPSE: usize = 24;
 pub(crate) const M_SORT_NAME: usize = 30;
 pub(crate) const M_SORT_DATE: usize = 31;
 pub(crate) const M_SORT_SIZE: usize = 32;
+/// Extra fence menu commands (organized, rules, tabs, border, glass).
+pub(crate) const M_ORGANIZE: usize = 60;
+pub(crate) const M_RENAME_FENCE: usize = 61;
+pub(crate) const M_BORDER: usize = 62;
+pub(crate) const M_TAB_BASE: usize = 64; // 64..=67: Top, Bottom, Left, Right
+pub(crate) const M_RULE_DOCS: usize = 70;
+pub(crate) const M_RULE_MEDIA: usize = 71;
+pub(crate) const M_RULE_OTHER: usize = 72;
+pub(crate) const M_RULE_CUSTOM: usize = 73;
+pub(crate) const M_RULE_CLEAR: usize = 74;
+pub(crate) const M_RULE_DIRS: usize = 75;
+pub(crate) const M_ADD_DOCS: usize = 80;
+pub(crate) const M_ADD_MEDIA: usize = 81;
+pub(crate) const M_ADD_OTHER: usize = 82;
+pub(crate) const M_ADD_CUSTOM: usize = 83;
+pub(crate) const M_GLASS_BASE: usize = 90; // 90 Auto, 91 On, 92 Off
 /// Top entry added to the Shell's own file menu for members of a WinRust item sheet (not a mirrored folder).
 pub(crate) const SHELL_RELEASE_ID: u32 = 0x901C;
 
@@ -73,7 +89,10 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     unsafe {
     clear_selections(); // any click on the fence's chrome/background cancels item highlights
     let m = CreatePopupMenu();
-    let (sheets, is_mirror, locked, collapsed, own_opacity) = FENCES.lock().map(|f| f.get(i).map(|f| (f.sheets.len(), f.sheets.get(f.active).is_some_and(|s| s.dir().is_some()), f.locked, f.collapsed, f.opacity)).unwrap_or((0, false, false, false, None))).unwrap_or((0, false, false, false, None));
+    let (sheets, is_mirror, locked, collapsed, own_opacity, tab_pos, border, glass, active_rule) = FENCES.lock().map(|f| f.get(i).map(|f| {
+        let sh = f.sheets.get(f.active);
+        (f.sheets.len(), sh.is_some_and(|s| s.dir().is_some()), f.locked, f.collapsed, f.opacity, f.tab_pos, f.border, f.glass, sh.and_then(|s| s.rule.clone()))
+    }).unwrap_or((0, false, false, false, None, TabPos::Top, true, GlassMode::Auto, None))).unwrap_or((0, false, false, false, None, TabPos::Top, true, GlassMode::Auto, None));
     menu::item(m, M_SHEET, "\u{E710}", t!("Создать вкладку", "New sheet", ja: "シートを新規作成", pt: "Nova folha", zh: "新建 sheet", es: "Nueva hoja", de: "Neues Blatt", fr: "Nouvelle feuille", tr: "Yeni sayfa", tw: "新增頁面", ko: "새 시트", pl: "Nowy arkusz"), false);
     menu::item(m, M_RENAME, "\u{E8AC}", t!("Переименовать вкладку…", "Rename this sheet…", ja: "このシートの名前を変更…", pt: "Renomear esta folha…", zh: "重命名这个 sheet…", es: "Renombrar esta hoja…", de: "Dieses Blatt umbenennen …", fr: "Renommer cette feuille…", tr: "Bu sayfayı yeniden adlandır…", tw: "重新命名此頁面…", ko: "이 시트 이름 바꾸기…", pl: "Zmień nazwę tego arkusza…"), false);
     // The last sheet cannot be deleted on its own: with one sheet the only way out is dissolving the whole fence.
@@ -104,6 +123,40 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     menu::item(sort, M_SORT_DATE, "\u{E787}", t!("Упорядочить значки по дате", "Sort icons by date", ja: "日付順にアイコンを並べ替え", pt: "Classificar ícones por data", zh: "按日期排列图标", es: "Ordenar íconos por fecha", de: "Symbole nach Datum sortieren", fr: "Trier les icônes par date", tr: "Simgeleri tarihe göre sırala", tw: "依日期排列圖示", pl: "Sortuj ikony według daty"), false);
     menu::item(sort, M_SORT_SIZE, "\u{E9D9}", t!("Упорядочить значки по размеру", "Sort icons by size", ja: "サイズ順にアイコンを並べ替え", pt: "Classificar ícones por tamanho", zh: "按大小排列图标", es: "Ordenar íconos por tamaño", de: "Symbole nach Größe sortieren", fr: "Trier les icônes par taille", tr: "Simgeleri boyuta göre sırala", tw: "依大小排列圖示", pl: "Sortuj ikony według rozmiaru"), false);
     menu::submenu(m, "\u{E8CB}", t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", pl: "Sortuj według"), sort);
+    // One-click organize: sort desktop files into boxes with rules (presets are created if none exist).
+    menu::item(m, M_ORGANIZE, "\u{E9D5}", t!("Упорядочить сейчас", "Organize now", ar: "ترتيب الآن", ja: "今すぐ整理", pt: "Organizar agora", zh: "一键整理", es: "Organizar ahora", de: "Jetzt organisieren", fr: "Organiser maintenant", tr: "Şimdi düzenle", tw: "一鍵整理", uk: "Упорядкувати зараз", pl: "Uporządkuj teraz"), false);
+    // Rule of the active sheet + adding new rule boxes.
+    let rule_menu = CreatePopupMenu();
+    menu::item(rule_menu, M_RULE_DOCS, "", t!("Документы", "Documents", ja: "ドキュメント", pt: "Documentos", zh: "文档", es: "Documentos", de: "Dokumente", fr: "Documents", tr: "Belgeler", tw: "文件", ko: "문서", uk: "Документи", pl: "Dokumenty"), active_rule.as_ref().is_some_and(|r| !r.catch_all && r.exts == preset_docs().exts));
+    menu::item(rule_menu, M_RULE_MEDIA, "", t!("Изображения и видео", "Images & videos", ja: "画像と動画", pt: "Imagens e vídeos", zh: "图片视频", es: "Imágenes y vídeos", de: "Bilder & Videos", fr: "Images et vidéos", tr: "Resimler ve videolar", tw: "圖片與影片", ko: "이미지 및 동영상", uk: "Зображення та відео", pl: "Obrazy i wideo"), active_rule.as_ref().is_some_and(|r| !r.catch_all && r.exts == preset_media().exts));
+    menu::item(rule_menu, M_RULE_OTHER, "", t!("Другое (остальное)", "Others (everything else)", ja: "その他 (残り)", pt: "Outros (todo o resto)", zh: "其它（其余全部）", es: "Otros (todo lo demás)", de: "Sonstiges (alles Übrige)", fr: "Autres (tout le reste)", tr: "Diğer (kalan her şey)", tw: "其他（其餘全部）", ko: "기타(나머지 전부)", uk: "Інше (все інше)", pl: "Inne (wszystko pozostałe)"), active_rule.as_ref().is_some_and(|r| r.catch_all));
+    menu::item(rule_menu, M_RULE_CUSTOM, "", t!("Настроить расширения…", "Custom suffixes…", ja: "拡張子を設定…", pt: "Sufixos personalizados…", zh: "配置规则后缀…", es: "Sufijos personalizados…", de: "Eigene Endungen…", fr: "Extensions personnalisées…", tr: "Özel uzantılar…", tw: "設定規則副檔名…", ko: "사용자 지정 확장자…", uk: "Власні розширення…", pl: "Własne rozszerzenia…"), false);
+    if active_rule.is_some() {
+        menu::sep(rule_menu);
+        if let Some(r) = &active_rule {
+            menu::item(rule_menu, M_RULE_DIRS, "", t!("Включать папки", "Include folders", ja: "フォルダーも含める", pt: "Incluir pastas", zh: "包含文件夹", es: "Incluir carpetas", de: "Ordner einschließen", fr: "Inclure les dossiers", tr: "Klasörleri dahil et", tw: "包含資料夾", ko: "폴더 포함", uk: "Включати папки", pl: "Uwzględnij foldery"), r.include_dirs);
+        }
+        menu::item(rule_menu, M_RULE_CLEAR, "", t!("Убрать правило", "Remove rule", ja: "ルールを削除", pt: "Remover regra", zh: "清除规则", es: "Quitar regla", de: "Regel entfernen", fr: "Supprimer la règle", tr: "Kuralı kaldır", tw: "清除規則", ko: "규칙 제거", uk: "Прибрати правило", pl: "Usuń regułę"), false);
+    }
+    menu::submenu(m, "\u{E8EC}", t!("Правило сортировки", "Organize rule", ja: "整理ルール", pt: "Regra de organização", zh: "整理规则", es: "Regla de organización", de: "Sortierregel", fr: "Règle de tri", tr: "Düzenleme kuralı", tw: "整理規則", ko: "정리 규칙", uk: "Правило сортування", pl: "Reguła sortowania"), rule_menu);
+    let add_menu = CreatePopupMenu();
+    menu::item(add_menu, M_ADD_DOCS, "", t!("Документы", "Documents", zh: "文档", tw: "文件", ja: "ドキュメント", es: "Documentos", de: "Dokumente", fr: "Documents", pt: "Documentos"), false);
+    menu::item(add_menu, M_ADD_MEDIA, "", t!("Изображения и видео", "Images & videos", zh: "图片视频", tw: "圖片與影片", ja: "画像と動画", es: "Imágenes y vídeos", de: "Bilder & Videos", fr: "Images et vidéos", pt: "Imagens e vídeos"), false);
+    menu::item(add_menu, M_ADD_OTHER, "", t!("Другое", "Others", zh: "其它", tw: "其他", ja: "その他", es: "Otros", de: "Sonstiges", fr: "Autres", pt: "Outros"), false);
+    menu::item(add_menu, M_ADD_CUSTOM, "", t!("Настраиваемый бокс", "Custom box", zh: "自定义规则盒子", tw: "自訂規則盒子", ja: "カスタムボックス", es: "Caja personalizada", de: "Eigene Box", fr: "Boîte personnalisée", pt: "Caixa personalizada"), false);
+    menu::submenu(m, "\u{E710}", t!("Добавить бокс с правилом", "Add rule box", zh: "添加规则盒子", tw: "新增規則盒子", ja: "ルールボックスを追加", es: "Añadir caja con regla", de: "Regelbox hinzufügen", fr: "Ajouter une boîte à règle", pt: "Adicionar caixa com regra"), add_menu);
+    // Where the sheet tabs sit, whether the border shows, and the glass override.
+    let tabs_menu = CreatePopupMenu();
+    for (k, pos) in [TabPos::Top, TabPos::Bottom, TabPos::Left, TabPos::Right].into_iter().enumerate() {
+        menu::item(tabs_menu, M_TAB_BASE + k, "", pos.label(), tab_pos == pos);
+    }
+    menu::submenu(m, "\u{E8A9}", t!("Расположение вкладок", "Tab position", ja: "タブの位置", pt: "Posição das abas", zh: "标签位置", es: "Posición de pestañas", de: "Registerposition", fr: "Position des onglets", tr: "Sekme konumu", tw: "分頁位置", ko: "탭 위치", uk: "Розташування вкладок", pl: "Położenie kart"), tabs_menu);
+    menu::item(m, M_BORDER, "", t!("Показывать рамку", "Show border", ja: "枠線を表示", pt: "Mostrar borda", zh: "显示边框", es: "Mostrar borde", de: "Rahmen anzeigen", fr: "Afficher la bordure", tr: "Kenarlığı göster", tw: "顯示外框", ko: "테두리 표시", uk: "Показувати рамку", pl: "Pokaż obramowanie"), border);
+    let glass_menu = CreatePopupMenu();
+    for (k, mode) in [GlassMode::Auto, GlassMode::On, GlassMode::Off].into_iter().enumerate() {
+        menu::item(glass_menu, M_GLASS_BASE + k, "", mode.label(), glass == mode);
+    }
+    menu::submenu(m, "", t!("Матовое стекло", "Frosted glass", ja: "すりガラス", pt: "Vidro fosco", zh: "毛玻璃效果", es: "Cristal esmerilado", de: "Milchglas", fr: "Verre dépoli", tr: "Buzlu cam", tw: "毛玻璃效果", ko: "반투명 유리", uk: "Матове скло", pl: "Szkło matowe"), glass_menu);
     menu::sep(m);
     menu::item(m, M_COLLAPSE, "\u{E70D}", t!("Сворачивать (разворачивать при наведении)", "Collapse (expand on hover)", ja: "折りたたむ（ホバーで展開）", pt: "Recolher (expandir ao passar o mouse)", zh: "折叠（悬停展开）", es: "Contraer (expandir al pasar)", de: "Einklappen (beim Überfahren aufklappen)", fr: "Réduire (déplier au survol)", tr: "Daralt (üzerine gelince aç)", tw: "收合（滑過展開）", ko: "접기(가져가면 펼침)", pl: "Zwiń (rozwiń po najechaniu)"), collapsed);
     menu::item(m, M_LOCK, "\u{E72E}", t!("Закрепить положение", "Lock position", ja: "位置を固定", pt: "Fixar posição", zh: "锁定位置", es: "Bloquear posición", de: "Position sperren", fr: "Verrouiller la position", tr: "Konumu kilitle", tw: "鎖定位置", ko: "위치 고정", pl: "Zablokuj pozycję"), locked);
@@ -128,6 +181,10 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     let mut want_rename = false;
     let mut opacity_changed = false;
     let mut collapse_changed = false;
+    let mut want_organize = false;
+    let mut want_title_edit = false;
+    let mut want_rule_edit = false;
+    let mut want_add_rule: Option<RuleKind> = None;
     // the lock never spans a dialog: the modal folder box pumps messages, and paint would re-enter the lock
     if let Ok(mut f) = FENCES.lock() {
         if let Some(f) = f.get_mut(i) {
@@ -170,6 +227,34 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
                 }
                 M_DELETE => want_delete = true,
                 M_RENAME => want_rename = true,
+                M_RENAME_FENCE => want_title_edit = true,
+                M_ORGANIZE => want_organize = true,
+                M_BORDER => { f.border = !f.border; changed = true; }
+                id if (M_GLASS_BASE..M_GLASS_BASE + 3).contains(&id) => {
+                    let g = match id - M_GLASS_BASE { 1 => GlassMode::On, 2 => GlassMode::Off, _ => GlassMode::Auto };
+                    if f.glass != g { f.glass = g; opacity_changed = true; changed = true; }
+                }
+                id if (M_TAB_BASE..M_TAB_BASE + 4).contains(&id) => {
+                    let pos = match id - M_TAB_BASE { 1 => TabPos::Bottom, 2 => TabPos::Left, 3 => TabPos::Right, _ => TabPos::Top };
+                    if f.tab_pos != pos { f.tab_pos = pos; f.tab_scroll.set(0); changed = true; }
+                }
+                M_RULE_DOCS | M_RULE_MEDIA | M_RULE_OTHER => {
+                    if let Some(s) = f.sheets.get_mut(f.active).filter(|s| s.folder.is_none()) {
+                        s.rule = Some(match id { M_RULE_MEDIA => preset_media(), M_RULE_OTHER => preset_other(), _ => preset_docs() });
+                        changed = true;
+                    }
+                }
+                M_RULE_CUSTOM => want_rule_edit = true,
+                M_RULE_CLEAR => {
+                    if let Some(s) = f.sheets.get_mut(f.active) { if s.rule.take().is_some() { changed = true; } }
+                }
+                M_RULE_DIRS => {
+                    if let Some(r) = f.sheets.get_mut(f.active).and_then(|s| s.rule.as_mut()) { r.include_dirs = !r.include_dirs; changed = true; }
+                }
+                M_ADD_DOCS => want_add_rule = Some(RuleKind::Docs),
+                M_ADD_MEDIA => want_add_rule = Some(RuleKind::Media),
+                M_ADD_OTHER => want_add_rule = Some(RuleKind::Other),
+                M_ADD_CUSTOM => want_add_rule = Some(RuleKind::Custom),
                 _ => {}
             } }
         }
@@ -193,6 +278,25 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
                 }
             }
         }
+    }
+    if want_organize {
+        organize_desktop(h, i);
+        return;
+    }
+    if want_title_edit {
+        let _ = PostMessageW(h, WM_RENAME_TAB, i, 1);
+        return;
+    }
+    if want_rule_edit {
+        let _ = PostMessageW(h, WM_RENAME_TAB, i, 2);
+        return;
+    }
+    if let Some(kind) = want_add_rule {
+        add_rule_sheet(h, i, kind);
+        if matches!(kind, RuleKind::Custom) {
+            let _ = PostMessageW(h, WM_RENAME_TAB, i, 2);
+        }
+        return;
     }
     if want_rename {
         // the rename box opens after the menu is gone: the menu's own teardown must not race it

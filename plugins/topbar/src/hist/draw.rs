@@ -77,8 +77,8 @@ pub(super) unsafe fn paint(hw: HWND) {
     let f_glyph = mk_font(13, FW_NORMAL as i32, ico);
     let f_glyph_lg = mk_font(16, FW_NORMAL as i32, ico);
 
-    let (scroll, sel, hover) = PANEL.with_borrow(|st| st.as_ref().map_or((0, 0, None), |s| (s.scroll, s.sel, s.hover)));
-    let query = PANEL.with_borrow(|st| st.as_ref().map_or(String::new(), |s| s.query.clone()));
+    let (scroll, sel, hover, query, cats, filter, drag, cat_edit) = PANEL.with_borrow(|st| st.as_ref().map_or((0, 0, None, String::new(), Vec::new(), None, None, None), |s| (s.scroll, s.sel, s.hover, s.query.clone(), s.categories.clone(), s.filter.clone(), s.drag, s.cat_edit.clone())));
+    let head = head_h(cats.len());
 
     // Top drag pill handle (matches Windows 11 clipboard flyout).
     crate::fill(dc, rc(PANEL_W / 2 - 18, 10, PANEL_W / 2 + 18, 13), crate::mix(bg, p.dim, 0.45), crate::sc(3));
@@ -100,6 +100,21 @@ pub(super) unsafe fn paint(hw: HWND) {
     crate::text(dc, if query.is_empty() { title } else { &query }, rc(PAD_X + 26, 30, PANEL_W - PAD_X - 96, 56), p.text, DT_LEFT | DT_END_ELLIPSIS);
 
     search::with_view(|v| {
+        // Pinned-category filter chips sit under the header; the selected one is filled with the accent colour.
+        if !cats.is_empty() {
+            SelectObject(dc, f_small);
+            for (i, (r, label)) in chip_layout(&cats).into_iter().enumerate() {
+                let selected = match (&filter, i) {
+                    (None, 0) => true,
+                    (Some(f), i) if i > 0 => cats.get(i - 1).is_some_and(|c| c == f),
+                    _ => false,
+                };
+                let hot = hover == Some(Hit::Chip(i));
+                let fill = if selected { crate::mix(card_bg, p.accent, 0.22) } else if hot { card_hover } else { card_bg };
+                draw_card_border(dc, r, fill, if selected { p.accent } else { card_edge }, 1, crate::sc(9));
+                crate::text(dc, &label, r, if selected { p.text } else { p.dim }, DT_CENTER);
+            }
+        }
         if !v.is_empty() {
             let clr_rc = clear_btn_rect();
             let has_unpinned = v.iter().any(|e| !e.kept());
@@ -111,51 +126,52 @@ pub(super) unsafe fn paint(hw: HWND) {
             crate::text(dc, clr_label, clr_rc, if has_unpinned { p.text } else { p.dim }, DT_CENTER);
         }
 
-        let (_, panel_h) = content_and_panel_h(v);
+        let (_, panel_h) = content_and_panel_h(v, head);
         if v.is_empty() && !query.is_empty() {
             SelectObject(dc, f_glyph_lg);
-            crate::text(dc, "\u{E721}", rc(0, HEAD_H + 30, PANEL_W, HEAD_H + 62), p.dim, DT_CENTER);
+            crate::text(dc, "\u{E721}", rc(0, head + 30, PANEL_W, head + 62), p.dim, DT_CENTER);
             SelectObject(dc, f_title);
             let none = winrust_common::t!("Ничего не найдено", "No matches", ar: "لا توجد نتائج", ja: "一致する項目はありません", pt: "Nenhum resultado", zh: "没有匹配项", es: "Sin coincidencias", de: "Keine Treffer", fr: "Aucun résultat", tr: "Eşleşme yok", tw: "沒有相符的項目", uk: "Нічого не знайдено", pl: "Brak wyników");
-            crate::text(dc, none, rc(PAD_X, HEAD_H + 66, PANEL_W - PAD_X, HEAD_H + 92), p.text, DT_CENTER);
+            crate::text(dc, none, rc(PAD_X, head + 66, PANEL_W - PAD_X, head + 92), p.text, DT_CENTER);
             return;
         }
         if v.is_empty() {
             SelectObject(dc, f_glyph_lg);
-            crate::text(dc, "\u{E77F}", rc(0, HEAD_H + 30, PANEL_W, HEAD_H + 62), p.dim, DT_CENTER);
+            crate::text(dc, "\u{E77F}", rc(0, head + 30, PANEL_W, head + 62), p.dim, DT_CENTER);
             SelectObject(dc, f_title);
             let empty_t = winrust_common::t!("Буфер обмена пуст", "Nothing here yet", ar: "لا شيء هنا بعد", ja: "履歴は空です", pt: "Nada aqui ainda", zh: "剪贴板为空", es: "El portapapeles está vacío", de: "Zwischenablage ist leer", fr: "Presse-papiers vide", tr: "Pano geçmişi boş", tw: "剪貼簿是空的", uk: "Буфер обміну порожній", pl: "Schowek jest pusty");
-            crate::text(dc, empty_t, rc(PAD_X, HEAD_H + 66, PANEL_W - PAD_X, HEAD_H + 92), p.text, DT_CENTER);
+            crate::text(dc, empty_t, rc(PAD_X, head + 66, PANEL_W - PAD_X, head + 92), p.text, DT_CENTER);
             SelectObject(dc, f_small);
             let empty_s = empty_hint(winrust_common::shortcuts::get(winrust_common::shortcuts::Action::BarSnip));
-            let sr = rc(PAD_X + 12, HEAD_H + 96, PANEL_W - PAD_X - 12, HEAD_H + 146);
+            let sr = rc(PAD_X + 12, head + 96, PANEL_W - PAD_X - 12, head + 146);
             winrust_common::dwrite::draw_text(dc, &empty_s, sr, p.dim, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
             return;
         }
 
         // Clip card list strictly below the header so scrolling never bleeds over the title.
-        let view_top = crate::sc(HEAD_H);
+        let view_top = crate::sc(head);
         let view_bot = h - crate::sc(6);
         let saved = SaveDC(dc);
         IntersectClipRect(dc, 0, view_top, w, view_bot);
 
         for (i, (top, bottom)) in card_spans(v).into_iter().enumerate() {
-        let (card, rem_rc, pin_rc, lock_rc) = card_rects(top, bottom, scroll);
+        let (card, rem_rc, pin_rc, lock_rc) = card_rects(top, bottom, scroll, head);
             if card.bottom <= view_top || card.top >= view_bot {
                 continue;
             }
             let entry = &v[i];
             let is_sel = i == sel;
-            let is_hot = matches!(hover, Some(Hit::Card(j) | Hit::Remove(j) | Hit::Pin(j) | Hit::Protect(j)) if j == i);
+            let is_hot = matches!(hover, Some(Hit::Card(j) | Hit::Remove(j) | Hit::Pin(j) | Hit::Protect(j) | Hit::Category(j)) if j == i);
             let bg_c = if is_hot { card_hover } else { card_bg };
             let (b_col, b_px) = if is_sel { (p.accent, crate::sc(2).max(2)) } else { (card_edge, 1) };
             draw_card_border(dc, card, bg_c, b_col, b_px, crate::sc(10));
 
+            let cat_rc = category_rect(card, entry.pinned);
             let content_r = RECT {
                 left: card.left + crate::sc(12),
                 top: card.top + crate::sc(9),
             right: lock_rc.left - crate::sc(8),
-                bottom: card.bottom - crate::sc(9),
+                bottom: card.bottom - crate::sc(9) - if cat_rc.is_some() { crate::sc(20) } else { 0 },
             };
             match &entry.content {
                 Content::Text(s) => {
@@ -181,6 +197,27 @@ pub(super) unsafe fn paint(hw: HWND) {
                     let tag = winrust_common::t!("Изображение", "Image", ar: "صورة", ja: "画像", pt: "Imagem", zh: "图片", es: "Imagen", de: "Bild", fr: "Image", tr: "Görsel", tw: "圖片", uk: "Зображення", pl: "Obraz");
                     crate::text(dc, &format!("{tag} · {iw}×{ih}"), dim_rc, p.dim, DT_LEFT);
                 }
+            }
+
+            if let Some(cat_rc) = cat_rc {
+                let hist_idx = search::real(i).unwrap_or(i);
+                let editing = cat_edit.as_ref().is_some_and(|ed| ed.idx == hist_idx);
+                let cat_hot = hover == Some(Hit::Category(i));
+                if editing {
+                    crate::fill(dc, cat_rc, crate::mix(bg_c, p.accent, 0.16), crate::sc(6));
+                    draw_card_border(dc, cat_rc, crate::mix(bg_c, p.accent, 0.10), p.accent, crate::sc(2).max(2), crate::sc(6));
+                } else if cat_hot {
+                    crate::fill(dc, cat_rc, crate::mix(bg_c, p.text, 0.08), crate::sc(6));
+                }
+                SelectObject(dc, f_small);
+                let shown_cat = if editing {
+                    format!("{}\u{258F}", cat_edit.as_ref().map_or("", |e| e.text.as_str()))
+                } else if entry.category.is_empty() {
+                    winrust_common::t!("＋ 分类", "＋ Category", zh: "＋ 分类", tw: "＋ 分類", ja: "＋ カテゴリ", es: "＋ Categoría", de: "＋ Kategorie", fr: "＋ Catégorie", pt: "＋ Categoria").to_string()
+                } else {
+                    format!("\u{E8EC} {}", entry.category)
+                };
+                crate::text(dc, &shown_cat, RECT { left: cat_rc.left + crate::sc(6), right: cat_rc.right - crate::sc(4), ..cat_rc }, if editing || cat_hot { p.text } else { p.dim }, DT_LEFT);
             }
 
             // Right-column action buttons: Remove (×) on top, Pin on bottom (matching Win11 layout).
@@ -219,13 +256,22 @@ pub(super) unsafe fn paint(hw: HWND) {
         }
         }
 
+        // Insertion line while a pinned card is dragged to a new place.
+        if let Some(d) = drag.filter(|d| d.moved) {
+            let pos = pinned_drop_pos(v, scroll, head, d.cur_y);
+            if let Some(y) = pinned_drop_line(v, scroll, head, pos) {
+                let line = RECT { left: crate::sc(PAD_X), top: y - crate::sc(1).max(1), right: w - crate::sc(PAD_X), bottom: y + crate::sc(1).max(1) };
+                crate::fill(dc, line, p.accent, crate::sc(1));
+            }
+        }
+
         // Subtle scrollbar thumb when content exceeds viewport.
-        let ms = max_scroll(v, panel_h);
+        let ms = max_scroll(v, panel_h, head);
         if ms > 0 {
-            let (content_h, _) = content_and_panel_h(v);
+            let (content_h, _) = content_and_panel_h(v, head);
             let track_t = view_top + crate::sc(4);
             let track_h = (view_bot - track_t - crate::sc(4)).max(1);
-            let thumb_h = ((track_h as f32 * (panel_h - HEAD_H) as f32 / content_h.max(1) as f32) as i32).clamp(crate::sc(24), track_h);
+            let thumb_h = ((track_h as f32 * (panel_h - head) as f32 / content_h.max(1) as f32) as i32).clamp(crate::sc(24), track_h);
             let thumb_y = track_t + ((track_h - thumb_h) as f32 * (scroll as f32 / ms as f32)) as i32;
             let bar_rc = RECT { left: w - crate::sc(6), top: thumb_y, right: w - crate::sc(3), bottom: thumb_y + thumb_h };
             crate::fill(dc, bar_rc, crate::mix(bg, p.dim, 0.55), crate::sc(3));

@@ -23,11 +23,10 @@ pub(crate) fn sheet_drop_target(src_f: usize, screen: POINT) -> Option<SheetDrop
         let mut client = RECT { left: 0, top: 0, right: 0, bottom: 0 };
         unsafe { GetClientRect(hw as *mut _, &mut client) };
         return crate::ui::at_dpi_of(hw as *mut _, || {
-            if k == src_f && pt.y >= title_h() { return None; }
-            let slot = if pt.y < title_h() {
-                let layout = title_layout(client.right, n, f.tab_scroll.get());
-                insert_slot(&layout, pt.x)
-            } else { n };
+            let layout = fence_layout(client.right, client.bottom, n, f.tab_scroll.get(), f.tab_pos);
+            let in_strip = pt.x >= layout.strip.left && pt.x < layout.strip.right && pt.y >= layout.strip.top && pt.y < layout.strip.bottom;
+            if k == src_f && !in_strip { return None; }
+            let slot = if in_strip { insert_slot(&layout, pt) } else { n };
             Some(SheetDrop::Fence { fence: k, slot })
         });
     }
@@ -86,7 +85,7 @@ pub(crate) fn detach_sheet(source_h: HWND, d: SheetDrag, drop: POINT) -> bool {
         if src.sheets.len() <= 1 { return None; }
         let (w, h) = (src.w.max(sc(320)).min(vw.max(sc(120))), src.h.max(sc(260)).min(vh.max(sc(80))));
         let want_x = drop.x - d.grab_x - sc(TITLE_INSET);
-        let want_y = drop.y - d.grab_y - sc(4);
+        let want_y = drop.y - d.grab_y - title_h() - sc(2);
         let (x, y) = detached_position(want_x, want_y, w, h, vx, vy, vx + vw, vy + vh);
         let source_hw = src.hwnd.get();
         let idx = detach_sheet_at(&mut fences, d.fence, d.from, x, y, w, h)?;

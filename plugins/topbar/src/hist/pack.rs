@@ -29,6 +29,14 @@ impl Packed {
         self.bytes.len()
     }
 
+    /// Serialization view of the packed bitmap: (compressed/raw bytes, uncompressed length, bytes per pixel).
+    pub(super) fn parts(&self) -> (&[u8], usize, usize) { (&self.bytes, self.len, self.step) }
+
+    /// Rebuilds a packed bitmap read from the history file, rejecting impossible pixel formats.
+    pub(super) fn from_parts(bytes: Vec<u8>, len: usize, step: usize) -> Option<Self> {
+        ((step == 3 || step == 4) && len > 0).then_some(Self { bytes, len, step })
+    }
+
     pub(super) fn unpack(&self) -> Option<Vec<u8>> {
         if self.bytes.len() == self.len {
             return Some(join(&self.bytes, self.step));

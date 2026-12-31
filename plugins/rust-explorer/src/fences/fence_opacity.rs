@@ -88,6 +88,18 @@ pub(crate) fn fence_blur_enabled(setting: Option<u8>, bar: u8) -> bool {
     }
 }
 
+/// Per-fence glass override: Auto follows the rule above, On forces blur on, Off disables it.
+pub(crate) fn fence_blur_enabled_own(own: GlassMode, setting: Option<u8>, bar: u8) -> bool {
+    match own {
+        GlassMode::Auto => fence_blur_enabled(setting, bar),
+        GlassMode::On => true,
+        GlassMode::Off => false,
+    }
+}
+
+/// The border keeps enough contrast to read even on a fully transparent body.
+pub(crate) fn fence_border_alpha(body_a: u8) -> u8 { body_a.max(96) }
+
 /// The dimmed alpha of the dragging cues (the picked tab's placeholder and the selection being dragged): a
 /// quarter of the body's, but never below this floor, or both vanish on a transparent body.
 pub(crate) fn fence_drag_alpha(body_a: u8) -> u8 { (body_a / 4).max(48) }

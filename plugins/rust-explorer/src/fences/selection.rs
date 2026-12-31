@@ -65,7 +65,7 @@ pub(crate) fn press_item(i: usize, k: usize, ctrl: bool, shift: bool) -> Option<
             }
             changed.push(f.hwnd.get());
             if can_drag && !f.locked {
-                pending = Some(ItemDrag { fence: i, item: k, start_x: 0, start_y: 0, dragging: false, collapse_on_up: collapse, target: None });
+                pending = Some(ItemDrag { fence: i, item: k, start_x: 0, start_y: 0, dragging: false, collapse_on_up: collapse, target: None, grab_offset: (0, 0), last_pt: POINT { x: 0, y: 0 } });
             }
         }
     }

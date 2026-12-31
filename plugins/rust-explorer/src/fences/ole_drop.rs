@@ -85,7 +85,8 @@ impl FenceDrop {
             let f = fences.get(self.fence())?;
             if f.locked { return None; }
             let sh = f.sheets.get(f.active)?;
-            let (folder, anchor) = folder_for_drop_scroll(sh, rc.right - rc.left, rc.bottom - rc.top, p, f.scroll.get(), |p| p.is_dir())?;
+            let body = body_rect(rc.right - rc.left, rc.bottom - rc.top, f.tab_pos);
+            let (folder, anchor) = folder_for_drop_in_body(sh, RECT { left: 0, top: 0, right: rc.right - rc.left, bottom: rc.bottom - rc.top }, body, p, f.scroll.get(), |p| p.is_dir())?;
             Some((folder, anchor, p))
         })
     }

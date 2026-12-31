@@ -1,19 +1,20 @@
 use super::*;
 
-// ---------- vertical scrolling inside a fence ----------
+// ---------- vertical scrolling inside a fence, and tab-strip scrolling ----------
 
 /// The wheel step in DIP (about three list rows), and one keyboard line step in DIP.
 const WHEEL_STEP: i32 = 60;
 const LINE_STEP: i32 = 28;
 
-/// Pure: the scrollable content height inside the body (below the title bar), including its padding.
-pub(crate) fn content_height(sheet: &Sheet, w: i32) -> i32 {
+/// Pure: the scrollable content height inside `body` (the area left of any side tabs), including its padding.
+pub(crate) fn content_height(sheet: &Sheet, body: RECT) -> i32 {
     let n = sheet.items.len() as i32;
+    let w = (body.right - body.left).max(0);
     match sheet.view {
         View::Icons => {
             let (_, cw, ch) = crate::desk_metrics::desktop_metrics(sheet.scale);
             let (cw, ch) = (sc(cw).max(1), sc(ch).max(1));
-            let cols = ((w - PAD * 2) / cw).max(1);
+            let cols = (((w - PAD * 2).max(0)) / cw).max(1);
             let rows = (n + cols - 1) / cols;
             rows * ch + PAD * 2
         }
@@ -22,9 +23,9 @@ pub(crate) fn content_height(sheet: &Sheet, w: i32) -> i32 {
 }
 
 /// Pure: the largest scroll offset that still keeps the last row in view.
-pub(crate) fn max_scroll(sheet: &Sheet, w: i32, h: i32) -> i32 {
-    let view_h = (h - title_h()).max(0);
-    (content_height(sheet, w) - view_h).max(0)
+pub(crate) fn max_scroll(sheet: &Sheet, body: RECT) -> i32 {
+    let view_h = (body.bottom - body.top).max(0);
+    (content_height(sheet, body) - view_h).max(0)
 }
 
 /// Pure: wheel notches from the accumulated wheel rest, like the folder view's own wheel accumulator.
@@ -71,14 +72,14 @@ pub(crate) fn thumb_geometry(track_len: i32, view_len: i32, content_len: i32, sc
 
 /// The scrollbar track and thumb in client pixels for the active body, or None when everything fits.
 /// The track is the full body height minus a small bottom/top inset; the hit band is widened for the mouse.
-pub(crate) fn scrollbar_rects(w: i32, h: i32, content_h: i32, scroll: i32) -> Option<(RECT, RECT, RECT)> {
-    let top = title_h() + sc(2);
-    let bottom = h - sc(2);
+pub(crate) fn scrollbar_rects(body: RECT, content_h: i32, scroll: i32) -> Option<(RECT, RECT, RECT)> {
+    let top = body.top + sc(2);
+    let bottom = body.bottom - sc(2);
     let track_len = (bottom - top).max(0);
-    let view_len = (h - title_h()).max(0);
+    let view_len = (body.bottom - body.top).max(0);
     let (off, len) = thumb_geometry(track_len, view_len, content_h, scroll)?;
     let bar_w = sc(4).max(2);
-    let right = w - sc(2);
+    let right = body.right - sc(2);
     let left = right - bar_w;
     let track = RECT { left, top, right, bottom };
     let thumb = RECT { left, top: top + off, right, bottom: top + off + len };
@@ -86,22 +87,24 @@ pub(crate) fn scrollbar_rects(w: i32, h: i32, content_h: i32, scroll: i32) -> Op
     Some((track, thumb, hit))
 }
 
-/// Pure: clamped scroll offset for the current fence width, stored height and active sheet.
-pub(crate) fn clamp_scroll(scroll: i32, sheet: Option<&Sheet>, w: i32, h: i32) -> i32 {
-    let max = sheet.map_or(0, |s| max_scroll(s, w, h));
+/// Pure: clamped scroll offset for the current fence width, stored height, tab position and active sheet.
+pub(crate) fn clamp_scroll(scroll: i32, sheet: Option<&Sheet>, w: i32, h: i32, pos: TabPos) -> i32 {
+    let body = body_rect(w, h, pos);
+    let max = sheet.map_or(0, |s| max_scroll(s, body));
     scroll.clamp(0, max)
 }
 
-/// Drops/updates the stored scroll for a fence after a size, sheet or item change, and returns whether it moved.
+/// Drops/updates the stored scroll for a fence after a size, sheet or item change, and returns the new value.
 pub(crate) fn sync_fence_scroll(f: &Fence, w: i32, h: i32) -> i32 {
     let cur = f.scroll.get();
-    let next = clamp_scroll(cur, f.sheets.get(f.active), w, h);
+    let next = clamp_scroll(cur, f.sheets.get(f.active), w, h, f.tab_pos);
     if next != cur { f.scroll.set(next); }
     next
 }
 
-/// Wheel over the fence at client point `pt`: the title bar scrolls the tab strip when it overflows; the body
-/// scrolls its items. Returns true when the message was consumed (so the desktop does not scroll behind the fence).
+/// Wheel over the fence at client point `pt`: the tab strip scrolls its tabs when they overflow (horizontally for
+/// Top/Bottom, vertically for Left/Right); the body scrolls its items. Returns true when the message was consumed
+/// (so the desktop does not scroll behind the fence).
 pub(crate) unsafe fn wheel_at(h: HWND, i: usize, pt: POINT, delta: i32) -> bool {
     unsafe {
         let mut changed = false;
@@ -112,18 +115,17 @@ pub(crate) unsafe fn wheel_at(h: HWND, i: usize, pt: POINT, delta: i32) -> bool 
             let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
             GetClientRect(h, &mut rc);
             let (w, ht) = (rc.right, rc.bottom);
-            if pt.y < title_h() {
-                let n = f.sheets.len();
-                let cur = f.tab_scroll.get();
-                let layout = title_layout(w, n, cur);
+            let layout = fence_layout(w, ht, f.sheets.len(), f.tab_scroll.get(), f.tab_pos);
+            let in_rect = |r: RECT, p: POINT| p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
+            if in_rect(layout.strip, pt) {
                 consumed = true;
                 if layout.max_scroll > 0 && delta != 0 {
                     let notches = delta / 120;
-                    let stride = tab_width(0) + sc(TAB_GAP);
+                    let stride = if layout.horizontal { layout.tab_w } else { layout.tab_h } + sc(TAB_GAP);
                     let next = (layout.scroll - notches * stride).clamp(0, layout.max_scroll);
-                    if next != cur { f.tab_scroll.set(next); changed = true; }
+                    if next != f.tab_scroll.get() { f.tab_scroll.set(next); changed = true; }
                 }
-            } else {
+            } else if in_rect(layout.body, pt) {
                 let max = max_scroll_of(f, w, ht);
                 if max > 0 {
                     consumed = true;
@@ -142,7 +144,8 @@ pub(crate) unsafe fn wheel_at(h: HWND, i: usize, pt: POINT, delta: i32) -> bool 
 }
 
 pub(crate) fn max_scroll_of(f: &Fence, w: i32, h: i32) -> i32 {
-    f.sheets.get(f.active).map_or(0, |s| max_scroll(s, w, h))
+    let body = body_rect(w, h, f.tab_pos);
+    f.sheets.get(f.active).map_or(0, |s| max_scroll(s, body))
 }
 
 /// Routes a desktop-loop wheel message to the fence under the pointer (when that fence is the top window there).
@@ -168,7 +171,7 @@ pub(crate) unsafe fn handle_wheel_message(msg: &MSG) -> bool {
         let mut pt = screen;
         ScreenToClient(h, &mut pt);
         let raw = ((msg.wParam >> 16) & 0xFFFF) as i16 as i32;
-        // horizontal wheel: send it to the tab strip as a tab scroll (positive turns right)
+        // horizontal wheel: send it to the tab strip when the pointer is over the tabs
         if !vertical {
             let mut changed = false;
             {
@@ -176,13 +179,12 @@ pub(crate) unsafe fn handle_wheel_message(msg: &MSG) -> bool {
                 let Some(f) = fences.get(i) else { return false };
                 let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
                 GetClientRect(h, &mut rc);
-                if pt.y < title_h() {
-                    let layout = title_layout(rc.right, f.sheets.len(), f.tab_scroll.get());
-                    if layout.max_scroll > 0 && raw != 0 {
-                        let stride = tab_width(0) + sc(TAB_GAP);
-                        let next = (layout.scroll + (raw * stride) / 120).clamp(0, layout.max_scroll);
-                        if next != f.tab_scroll.get() { f.tab_scroll.set(next); changed = true; }
-                    }
+                let layout = fence_layout(rc.right, rc.bottom, f.sheets.len(), f.tab_scroll.get(), f.tab_pos);
+                let in_strip = pt.x >= layout.strip.left && pt.x < layout.strip.right && pt.y >= layout.strip.top && pt.y < layout.strip.bottom;
+                if in_strip && layout.max_scroll > 0 && raw != 0 {
+                    let stride = if layout.horizontal { layout.tab_w } else { layout.tab_h } + sc(TAB_GAP);
+                    let next = (layout.scroll + (raw * stride) / 120).clamp(0, layout.max_scroll);
+                    if next != f.tab_scroll.get() { f.tab_scroll.set(next); changed = true; }
                 }
             }
             if changed { InvalidateRect(h, ptr::null(), 0); }
@@ -203,9 +205,10 @@ pub(crate) unsafe fn begin_scroll_drag(h: HWND, i: usize, pt: POINT) -> bool {
     let (offset, jump) = {
         let Ok(fences) = FENCES.lock() else { return false };
         let Some(f) = fences.get(i) else { return false };
-        let content = f.sheets.get(f.active).map_or(0, |s| content_height(s, rc.right));
+        let body = body_rect(rc.right, rc.bottom, f.tab_pos);
+        let content = f.sheets.get(f.active).map_or(0, |s| content_height(s, body));
         let max = max_scroll_of(f, rc.right, rc.bottom);
-        let Some((track, thumb, hit)) = scrollbar_rects(rc.right, rc.bottom, content, f.scroll.get()) else { return false };
+        let Some((track, thumb, hit)) = scrollbar_rects(body, content, f.scroll.get()) else { return false };
         if pt.x < hit.left || pt.x >= hit.right || pt.y < hit.top || pt.y >= hit.bottom { return false; }
         let thumb_h = (thumb.bottom - thumb.top).max(1);
         if pt.y >= thumb.top && pt.y < thumb.bottom {
@@ -241,9 +244,10 @@ pub(crate) unsafe fn update_scroll_drag(h: HWND, i: usize, pt_y: i32) -> bool {
     {
         let Ok(fences) = FENCES.lock() else { return true };
         let Some(f) = fences.get(i) else { return true };
-        let content = f.sheets.get(f.active).map_or(0, |s| content_height(s, rc.right));
+        let body = body_rect(rc.right, rc.bottom, f.tab_pos);
+        let content = f.sheets.get(f.active).map_or(0, |s| content_height(s, body));
         let max = max_scroll_of(f, rc.right, rc.bottom);
-        let Some((track, thumb, _)) = scrollbar_rects(rc.right, rc.bottom, content, f.scroll.get()) else { return true };
+        let Some((track, thumb, _)) = scrollbar_rects(body, content, f.scroll.get()) else { return true };
         let thumb_h = (thumb.bottom - thumb.top).max(1);
         let track_h = (track.bottom - track.top).max(0);
         let span = (track_h - thumb_h).max(1);
@@ -259,4 +263,3 @@ pub(crate) unsafe fn update_scroll_drag(h: HWND, i: usize, pt_y: i32) -> bool {
 
 pub(crate) fn end_scroll_drag() -> bool { SCROLL_DRAG.lock().unwrap_or_else(|e| e.into_inner()).take().is_some() }
 pub(crate) fn scroll_drag_active() -> bool { SCROLL_DRAG.lock().unwrap_or_else(|e| e.into_inner()).is_some() }
-

@@ -45,6 +45,24 @@ pub(super) unsafe fn render(key: isize, m: [i32; 4], hwnd: HWND, apps: &[(HICON,
     if screen.is_null() {
         return;
     }
+    // A thin line left at the bottom edge when the dock is auto-hidden (the "line" style). Its own tiny window,
+    // click-through like the notch; the dock window itself folds away above it.
+    if i18n::style::glass_cfg().hide_style == 2 {
+        let (wi, hi) = (sc(88), sc(10));
+        let (dc, bits) = st(key, |s| frame_buffer(&s.outer, screen, wi, hi, true));
+        ReleaseDC(null_mut(), screen);
+        if bits.is_null() { return; }
+        std::slice::from_raw_parts_mut(bits, (wi * hi) as usize).fill(0);
+        {
+            let _frame = liquid::frame(dc, bits, wi, hi);
+            let bw = sc(54) as f32;
+            let bh = sc(4).max(2) as f32;
+            liquid::fill(dc, (wi as f32 - bw) / 2.0, hi as f32 - bh - sc(2) as f32, bw, bh, bh / 2.0, accent, 0.86);
+        }
+        liquid::finish(hwnd, bits, wi, hi);
+        st(key, |s| (s.dc, s.bits, s.w, s.h) = (dc, bits, wi, hi));
+        return;
+    }
     // every digit as wide as a 0: the notch keeps its width, and so its glass, from one second to the next
     let widths: Vec<i32> = words.iter().map(|(w, _)| text_size(screen, font, &w.replace(|c: char| c.is_ascii_digit(), "0")).0).collect();
     let tw = widths.iter().sum::<i32>() + (words.len() as i32 - 1).max(0) * sc(WORD_GAP);

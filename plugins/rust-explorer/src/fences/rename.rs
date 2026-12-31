@@ -1,40 +1,28 @@
 use super::*;
 
-// ---------- the inline sheet-name box ----------
+// ---------- inline text editors: sheet tab, fence title, rule suffixes ----------
 
-/// Opens the name box over the active sheet's tab with the current name selected.
-pub(crate) unsafe fn open_tab_edit(h: HWND, i: usize) {
+/// What the inline name box edits. Passed in wParam's companion (lParam of WM_RENAME_TAB).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(crate) enum EditKind { #[default] SheetTitle, FenceTitle, Rule }
+
+/// Opens the name box over a client rectangle with the current text selected.
+pub(crate) unsafe fn open_edit(h: HWND, i: usize, rect: RECT, name: &str, kind: EditKind) {
     unsafe {
     close_tab_edit(true); // one box at a time: confirm whatever is open
-    let mut client = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-    GetClientRect(h, &mut client);
-    let Some((name, tab)) = FENCES.lock().ok().and_then(|mut f| {
-        let f = f.get_mut(i)?;
-        let active = f.active;
-        let name = f.sheets.get(active)?.title.clone();
-        let scroll = ensure_active_visible(client.right, f.sheets.len(), active, f.tab_scroll.get());
-        f.tab_scroll.set(scroll);
-        let layout = title_layout(client.right, f.sheets.len(), scroll);
-        let tab = *layout.tabs.get(active)?;
-        Some((name, tab))
-    }) else { return };
-    let left = tab.left;
-    let (wd, ht) = (tab.right - tab.left, title_h() - sc(4) * 2);
-    // a popup, not a child: a layered window never shows its children (UpdateLayeredWindow owns every pixel), so a
-    // child edit would take the keyboard and stay invisible. The box replaces the active tab in screen coordinates,
-    // with the same height, rounded corners and an accent focus ring; its native EDIT still owns typing and the IME.
-    let mut origin = POINT { x: left, y: sc(4) };
+    let (wd, ht) = ((rect.right - rect.left).max(sc(40)), (rect.bottom - rect.top).max(sc(16)));
+    let mut origin = POINT { x: rect.left, y: rect.top };
     ClientToScreen(h, &mut origin);
     let c = colors();
     let style = WS_POPUP | ES_AUTOHSCROLL as u32 | ES_CENTER as u32;
-    let edit = CreateWindowExW(WS_EX_TOOLWINDOW, w("EDIT").as_ptr(), w(&name).as_ptr(), style,
+    let edit = CreateWindowExW(WS_EX_TOOLWINDOW, w("EDIT").as_ptr(), w(name).as_ptr(), style,
         origin.x, origin.y, wd, ht, h, ptr::null_mut(), GetModuleHandleW(ptr::null()), ptr::null());
     if edit.is_null() { trace(&format!("rename: EDIT create FAILED err={}", GetLastError())); return; }
     EDIT_BRUSH.with(|b| {
         let old = b.replace(CreateSolidBrush(rename_bg(&c)));
         if !old.is_null() { DeleteObject(old); }
     });
-    // the tab labels are GDI+ text at the desktop label size; the native edit needs the same face and physical height
+    // the labels are DirectWrite text at the desktop label size; the native edit needs the same face and physical height
     let font = ui::font((label_px() / ui::scale()).round().max(9.0) as i32, 400, ui_face());
     EDIT_FONT.with(|f| {
         let old = f.replace(font);
@@ -49,27 +37,74 @@ pub(crate) unsafe fn open_tab_edit(h: HWND, i: usize) {
     SetWindowLongPtrW(edit, GWLP_USERDATA, c.dark as isize);
     let old = SetWindowLongPtrW(edit, GWLP_WNDPROC, tab_edit_proc as *const () as isize);
     SetPropW(edit, w(PROP_OLD_PROC).as_ptr(), old as *mut _);
-    *TAB_EDIT.lock().unwrap_or_else(|e| e.into_inner()) = (edit as isize, old, i as isize);
+    *TAB_EDIT.lock().unwrap_or_else(|e| e.into_inner()) = (edit as isize, old, i as isize, kind);
     put(edit, EM_SETSEL, 0, -1);
     ShowWindow(edit, SW_SHOW);
     let focused = SetFocus(edit);
-    trace(&format!("rename: opened edit={edit:p} unicode_class={} old_proc={old} prev_focus={focused:p} now_focus={:p}", IsWindowUnicode(edit), GetFocus()));
+    trace(&format!("rename: opened kind={kind:?} edit={edit:p} unicode_class={} old_proc={old} prev_focus={focused:p} now_focus={:p}", IsWindowUnicode(edit), GetFocus()));
     }
 }
 
-/// Closes the name box; `commit` keeps the typed name (tabs stripped, blank keeps the old one).
+/// Opens the name box over the active sheet's tab with the current name selected.
+pub(crate) unsafe fn open_tab_edit(h: HWND, i: usize) {
+    unsafe {
+        let mut client = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        GetClientRect(h, &mut client);
+        let Some((name, tab)) = FENCES.lock().ok().and_then(|mut f| {
+            let f = f.get_mut(i)?;
+            let active = f.active;
+            let name = f.sheets.get(active)?.title.clone();
+            let scroll = ensure_active_visible(client.right, client.bottom, f.sheets.len(), active, f.tab_scroll.get(), f.tab_pos);
+            f.tab_scroll.set(scroll);
+            let layout = fence_layout(client.right, client.bottom, f.sheets.len(), scroll, f.tab_pos);
+            let tab = *layout.tabs.get(active)?;
+            Some((name, tab))
+        }) else { return };
+        open_edit(h, i, tab, &name, EditKind::SheetTitle);
+    }
+}
+
+/// Opens the name box over the fence's main title on the first row.
+pub(crate) unsafe fn open_fence_title_edit(h: HWND, i: usize) {
+    unsafe {
+        let mut client = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        GetClientRect(h, &mut client);
+        let Some(name) = FENCES.lock().ok().and_then(|f| f.get(i).map(|f| f.title.clone())) else { return };
+        let layout = fence_layout(client.right, client.bottom, 1, 0, TabPos::Top);
+        let rect = RECT { left: layout.title.left, top: sc(4), right: layout.title.right, bottom: title_h() - sc(4) };
+        open_edit(h, i, rect, &name, EditKind::FenceTitle);
+    }
+}
+
+/// Opens a wide suffix editor over the top of the body for the active sheet's rule.
+pub(crate) unsafe fn open_rule_edit(h: HWND, i: usize) {
+    unsafe {
+        let mut client = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        GetClientRect(h, &mut client);
+        let Some(text) = FENCES.lock().ok().and_then(|f| {
+            let f = f.get(i)?;
+            let sh = f.sheets.get(f.active)?;
+            Some(sh.rule.as_ref().map(format_rule_suffixes).unwrap_or_default())
+        }) else { return };
+        let top = title_h() + sc(6);
+        let rect = RECT { left: PAD + sc(4), top, right: client.right - PAD - sc(4), bottom: top + title_h() - sc(8) };
+        open_edit(h, i, rect, &text, EditKind::Rule);
+    }
+}
+
+/// Closes the name box; `commit` keeps the typed value (tabs stripped, blank keeps the old name for titles).
 pub(crate) unsafe fn close_tab_edit(commit: bool) {
     unsafe {
-    let (edit, old, i) = {
+    let (edit, old, i, kind) = {
         let mut t = TAB_EDIT.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *t)
     };
     if edit == 0 { return; }
     let edit = edit as HWND;
-    let mut text = [0u16; 128];
+    let mut text = [0u16; 1024];
     let n = GetWindowTextW(edit, text.as_mut_ptr(), text.len() as i32) as usize;
     let name = String::from_utf16_lossy(&text[..n]).replace('\t', " ").trim().to_string();
-    trace(&format!("rename: close commit={commit} read_len={n} name=[{name}] fence={i}"));
+    trace(&format!("rename: close kind={kind:?} commit={commit} read_len={n} name=[{name}] fence={i}"));
     if old != 0 { SetWindowLongPtrW(edit, GWLP_WNDPROC, old); } // the control's own proc again: no WM_KILLFOCUS re-entry
     RemovePropW(edit, w(PROP_OLD_PROC).as_ptr());
     DestroyWindow(edit);
@@ -78,13 +113,30 @@ pub(crate) unsafe fn close_tab_edit(commit: bool) {
     let br = EDIT_BRUSH.replace(ptr::null_mut());
     if !br.is_null() { DeleteObject(br); }
     if !commit { return; }
-    if name.is_empty() { trace("rename: empty name, kept the old one"); return; }
+    if kind != EditKind::Rule && name.is_empty() { trace("rename: empty name, kept the old one"); return; }
     let parent = FENCES.lock().ok().and_then(|mut f| {
         let f = f.get_mut(i as usize)?;
-        let s = f.sheets.get_mut(f.active)?;
-        if s.title == name { return None; }
-        s.title = name;
-        Some(f.hwnd.get())
+        let hw = f.hwnd.get();
+        match kind {
+            EditKind::SheetTitle => {
+                let s = f.sheets.get_mut(f.active)?;
+                if s.title == name { return None; }
+                s.title = name;
+            }
+            EditKind::FenceTitle => {
+                if f.title == name { return None; }
+                f.title = name;
+            }
+            EditKind::Rule => {
+                let s = f.sheets.get_mut(f.active)?;
+                if s.folder.is_some() { return None; }
+                let exts = parse_rule_suffixes(&name);
+                let mut rule = s.rule.clone().unwrap_or_default();
+                rule.exts = exts;
+                s.rule = Some(rule);
+            }
+        }
+        Some(hw)
     });
     trace(&format!("rename: committed repaint={}", parent.is_some()));
     if let Some(p) = parent.filter(|p| *p != 0) { save(); InvalidateRect(p as *mut _, ptr::null(), 0); }

@@ -9,6 +9,10 @@ pub(crate) fn save_text(fences: &[Fence]) -> String {
     let mut s = String::new();
     for f in fences {
         s.push_str(&format!("fence\t{}\t{}\t{}\t{}\n", f.x, f.y, f.w, f.h));
+        if f.title != default_fence_title() { s.push_str(&format!("title\t{}\n", f.title.replace(['\t', '\n'], " "))); }
+        if f.tab_pos != TabPos::Top { s.push_str(&format!("tabpos\t{}\n", f.tab_pos.name())); }
+        if !f.border { s.push_str("border\t0\n"); }
+        if f.glass != GlassMode::Auto { s.push_str(&format!("glass\t{}\n", f.glass.name())); }
         // its own line so builds before the active-tab memory keep reading this file (they ignore unknown lines)
         s.push_str(&format!("active\t{}\n", f.active));
         if f.locked { s.push_str("locked\t1\n"); }
@@ -24,6 +28,9 @@ pub(crate) fn save_text(fences: &[Fence]) -> String {
                 }
                 None => {
                     s.push_str(&format!("sheet\t{}\titems\t{}\t{}\n", title, if sh.view == View::Icons { "icons" } else { "list" }, sh.scale));
+                    if let Some(r) = &sh.rule {
+                        s.push_str(&format!("rule\t{}\t{}\t{}\n", r.exts.join(","), r.catch_all as u8, r.include_dirs as u8));
+                    }
                     for i in &sh.items { s.push_str(&format!("item\t{}\n", i.replace('\t', " "))); }
                 }
             }
@@ -58,6 +65,18 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
                 let Some((_, saved)) = out.last_mut() else { continue };
                 *saved = Some(f[1].parse::<usize>().unwrap_or(0));
             }
+            "title" if f.len() == 2 => {
+                if let Some((last, _)) = out.last_mut() { last.title = f[1].to_string(); }
+            }
+            "tabpos" if f.len() == 2 => {
+                if let Some((last, _)) = out.last_mut() { last.tab_pos = TabPos::parse(f[1]); }
+            }
+            "border" if f.len() == 2 => {
+                if let Some((last, _)) = out.last_mut() { last.border = f[1] != "0"; }
+            }
+            "glass" if f.len() == 2 => {
+                if let Some((last, _)) = out.last_mut() { last.glass = GlassMode::parse(f[1]); }
+            }
             "locked" if f.len() == 2 => {
                 if let Some((last, _)) = out.last_mut() { last.locked = f[1] == "1"; }
             }
@@ -79,7 +98,13 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
                     (None, f.get(3).copied().unwrap_or("icons"), f.get(4).copied().unwrap_or("100"))
                 };
                 let view = if view_s == "list" { View::List } else { View::Icons };
-                last.sheets.push(Sheet { title: f[1].into(), items: vec![], folder, watch: None, view, scale: parse_scale(scale_s) });
+                last.sheets.push(Sheet { title: f[1].into(), items: vec![], folder, watch: None, view, scale: parse_scale(scale_s), rule: None });
+            }
+            "rule" if f.len() >= 4 => {
+                let Some((last, _)) = out.last_mut() else { continue };
+                if let Some(sh) = last.sheets.last_mut().filter(|s| s.folder.is_none()) {
+                    sh.rule = Some(Rule { exts: parse_rule_suffixes(f[1]), catch_all: f[2] == "1", include_dirs: f[3] == "1" });
+                }
             }
             "item" if f.len() == 2 => {
                 let Some((last, _)) = out.last_mut() else { continue };
@@ -93,7 +118,8 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
         // files from before the active tab was saved kept the old behaviour (the last sheet); a stale index is clamped
         f.active = saved.unwrap_or(f.sheets.len() - 1).min(f.sheets.len() - 1);
         // saved by an older build (or with fewer tabs): never come back narrower than its title controls
-        f.w = f.w.max(min_fence_width(f.sheets.len()));
+        f.w = f.w.max(min_fence_width_at(f.tab_pos));
+        if f.title.is_empty() { f.title = default_fence_title(); }
         // Mapping now defaults the tab title to the folder's own name. Migrate mirrors saved by earlier builds while
         // their title is still the generated blank-sheet name ("Fence 6" / "收纳格 6"); custom names are preserved.
         for sh in &mut f.sheets {

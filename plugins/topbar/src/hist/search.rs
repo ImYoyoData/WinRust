@@ -17,10 +17,17 @@ fn matches(e: &Entry, needle: &str) -> bool {
     }
 }
 
-/// The places in the history of the cards the panel shows: all of them, or those the search leaves.
-pub(super) fn visible(v: &[Entry], query: &str) -> Vec<usize> {
+/// The places in the history of the cards the panel shows: all of them, those of the chosen pinned category, and
+/// those the search leaves. A category filter limits the view to pinned entries filed under that category.
+pub(super) fn visible(v: &[Entry], query: &str, filter: Option<&str>) -> Vec<usize> {
     let needle = query.trim().to_lowercase();
-    (0..v.len()).filter(|&i| needle.is_empty() || matches(&v[i], &needle)).collect()
+    (0..v.len()).filter(|&i| {
+        let e = &v[i];
+        if let Some(cat) = filter {
+            if !e.pinned || e.category != cat { return false; }
+        }
+        needle.is_empty() || matches(e, &needle)
+    }).collect()
 }
 
 /// One typed character: 8 is Backspace. Returns whether the search changed.
@@ -104,9 +111,12 @@ pub(super) fn real(pos: usize) -> Option<usize> {
 /// Looks again which cards the search leaves: after a key, and after the history changed.
 pub(super) fn refilter() {
     HIST.with_borrow(|v| {
+        let cats = store::categories(v);
         PANEL.with_borrow_mut(|p| {
             if let Some(st) = p.as_mut() {
-                st.shown = visible(v, &st.query);
+                st.categories = cats;
+                if st.filter.as_ref().is_some_and(|f| !st.categories.contains(f)) { st.filter = None; }
+                st.shown = visible(v, &st.query, st.filter.as_deref());
             }
         })
     });
@@ -117,29 +127,45 @@ mod tests {
     use super::*;
 
     fn history() -> Vec<Entry> {
-        let text = |s: &str, order| Entry { content: Content::Text(s.into()), pinned: false, protected: false, order };
-        let image = Entry { content: Content::Image { dib: Packed::new(vec![1; 64]), thumb: Vec::new(), w: 4, h: 4 }, pinned: false, protected: false, order: 2 };
+        let text = |s: &str, order| Entry { content: Content::Text(s.into()), pinned: false, protected: false, order, category: String::new() };
+        let image = Entry { content: Content::Image { dib: Packed::new(vec![1; 64]), thumb: Vec::new(), w: 4, h: 4 }, pinned: false, protected: false, order: 2, category: String::new() };
         vec![text("https://example.com/Report", 4), text("second LINE\nwith a tab\tin it", 3), image, text("Ünïcode Straße", 1)]
     }
 
     #[test]
     fn nothing_typed_shows_every_card() {
         let v = history();
-        assert_eq!(visible(&v, ""), [0, 1, 2, 3]);
-        assert_eq!(visible(&v, "   "), [0, 1, 2, 3], "spaces alone search for nothing");
-        assert!(visible(&[], "x").is_empty());
+        assert_eq!(visible(&v, "", None), [0, 1, 2, 3]);
+        assert_eq!(visible(&v, "   ", None), [0, 1, 2, 3], "spaces alone search for nothing");
+        assert!(visible(&[], "x", None).is_empty());
     }
 
     #[test]
     fn a_search_leaves_the_texts_that_have_it_in_their_order() {
         let v = history();
-        assert_eq!(visible(&v, "report"), [0], "the case does not matter");
-        assert_eq!(visible(&v, "LINE"), [1]);
-        assert_eq!(visible(&v, "e"), [0, 1, 3], "the order of the history stays, and an image has no text to find");
-        assert_eq!(visible(&v, "a tab"), [1], "a space inside the search is part of it");
-        assert_eq!(visible(&v, "STRASSE"), Vec::<usize>::new(), "no folding of ß into ss: what is typed is what is looked for");
-        assert_eq!(visible(&v, "ünï"), [3]);
-        assert!(visible(&v, "nowhere").is_empty());
+        assert_eq!(visible(&v, "report", None), [0], "the case does not matter");
+        assert_eq!(visible(&v, "LINE", None), [1]);
+        assert_eq!(visible(&v, "e", None), [0, 1, 3], "the order of the history stays, and an image has no text to find");
+        assert_eq!(visible(&v, "a tab", None), [1], "a space inside the search is part of it");
+        assert_eq!(visible(&v, "STRASSE", None), Vec::<usize>::new(), "no folding of ß into ss: what is typed is what is looked for");
+        assert_eq!(visible(&v, "ünï", None), [3]);
+        assert!(visible(&v, "nowhere", None).is_empty());
+    }
+
+    #[test]
+    fn a_category_filter_keeps_only_pinned_entries_of_that_category() {
+        let mut v = history();
+        v[0].pinned = true;
+        v[0].category = "Work ✨".into();
+        v[1].pinned = true;
+        v[1].category = "Work ✨".into();
+        v[3].pinned = true;
+        v[3].category = "Home".into();
+        assert_eq!(visible(&v, "", Some("Work ✨")), [0, 1]);
+        assert_eq!(visible(&v, "line", Some("Work ✨")), [1]);
+        assert_eq!(visible(&v, "", Some("Home")), [3]);
+        assert!(visible(&v, "", Some("Gone")).is_empty());
+        assert_eq!(visible(&v, "", None), [0, 1, 2, 3]);
     }
 
     #[test]

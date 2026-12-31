@@ -40,7 +40,7 @@ impl Glass {
         let mut cfg = self.cfg;
         sync_custom_font(&mut self.font, self.debounce.is_pending(), st::custom_ui_font().is_some());
         let (mut tint, mut clarity, mut appearance, mut round, mut font, mut icon, mut accent) = (self.tint, self.clarity, self.appearance, self.round, self.font, self.icon, self.accent);
-        let (mut search, mut fill, mut float, mut kbd) = (self.search, self.fill, self.float, self.kbd);
+        let (mut search, mut fill, mut float, mut kbd, mut hide_style, mut bar_hide) = (self.search, self.fill, self.float, self.kbd, self.hide_style, st::autohide_mode());
         // the apps to offer: the ones on the dock now, and the ones already chosen
         if let Some(seen) = self.bg.poll_seen() {
             self.seen = seen;
@@ -64,6 +64,8 @@ impl Glass {
             cfg = self.cfg;
             (tint, clarity, appearance, round, icon) = (self.tint, self.clarity, self.appearance, self.round, self.icon);
             (search, fill, float, kbd) = (self.search, self.fill, self.float, self.kbd);
+            hide_style = self.hide_style;
+            bar_hide = st::autohide_mode();
         }
         let (mut picked, mut own, mut parts) = (self.screens.picked, self.screens.own, self.screens.parts);
         let bars = &self.screens.bars;
@@ -149,6 +151,25 @@ impl Glass {
                         ui.separator();
                         SettingsRow::new(tr!("oxid_settings.roundness")).icon(Icon::Window, Color::PURPLE).show(ui, |ui| {
                             ui.add(Slider::new(&mut round, 0.0..=1.0).width(200.0));
+                        });
+                    });
+                    section(ui, tr!("oxid_settings.auto_hide"), |ui| {
+                        ui.spacing = 4.0;
+                        if main_bar {
+                            let mut pick = st::AUTOHIDES.iter().position(|&m| m == bar_hide).unwrap_or(0);
+                            SettingsRow::new(tr!("oxid_settings.hide_the_bar")).icon(Icon::Eye, Color::PURPLE).show(ui, |ui| {
+                                ui.add(Segmented::new(&mut pick, &[tr!("oxid_settings.never"), tr!("oxid_settings.under_windows"), tr!("oxid_settings.always")]).width(280.0));
+                            });
+                            bar_hide = st::AUTOHIDES[pick.min(2)];
+                            ui.separator();
+                        }
+                        SettingsRow::new(tr!("oxid_settings.hidden_look")).icon(Icon::Eye, Color::TEAL).show(ui, |ui| {
+                            ui.add(Segmented::new(&mut hide_style, &[tr!("oxid_settings.hide_completely"), tr!("oxid_settings.shrink"), tr!("oxid_settings.bottom_line")]).width(300.0));
+                        });
+                        ui.caption(match hide_style {
+                            0 => tr!("oxid_settings.when_auto_hidden_the_dock"),
+                            1 => tr!("oxid_settings.when_auto_hidden_it_shrinks"),
+                            _ => tr!("oxid_settings.when_auto_hidden_a_line"),
                         });
                     });
                     section(ui, tr!("oxid_settings.maximized_apps"), |ui| {
@@ -278,8 +299,18 @@ impl Glass {
         });
         (self.screens.picked, self.screens.own, self.screens.parts) = (picked, own, parts);
         self.cfg = cfg;
+        if float != self.float {
+            // Picking Notch/Hides/Stays on the fullscreen row keeps the hidden-look choice in sync.
+            if float == 0 { self.hide_style = 1; }
+            else if float == 1 { self.hide_style = 0; }
+        } else {
+            self.hide_style = hide_style;
+        }
         (self.tint, self.clarity, self.appearance, self.round, self.font, self.icon, self.accent) = (tint, clarity, appearance, round, font, icon, accent);
         (self.search, self.fill, self.float, self.kbd) = (search, fill, float, kbd);
+        if main_bar && bar_hide != st::autohide_mode() {
+            let _ = st::try_set_autohide_mode(bar_hide);
+        }
         if apps != self.apps {
             st::set_dock_apps(&apps);
             self.apps = apps;

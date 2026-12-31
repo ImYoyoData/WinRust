@@ -50,7 +50,7 @@ pub(crate) fn tab_text_color(c: &Colors, active: bool, multi: bool, picked: bool
 }
 
 /// Bottom accent indicator rect for the active sheet tab when a fence has multiple sheets.
-pub(crate) fn tab_indicator_rect(tab: RECT, multi: bool, active: bool, picked: bool) -> Option<RECT> {
+pub(crate) fn tab_indicator_rect(tab: RECT, multi: bool, active: bool, picked: bool, _horizontal: bool) -> Option<RECT> {
     if !multi || !active || picked { return None; }
     let tw = tab.right - tab.left;
     if tw <= 0 { return None; }

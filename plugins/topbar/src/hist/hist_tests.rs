@@ -21,11 +21,12 @@ fn history_keeps_newest_first_without_repeats() {
     }
     let texts: Vec<&str> = v.iter().map(|e| match &e.content { Content::Text(s) => s.as_str(), _ => "" }).collect();
     assert_eq!(texts, ["c", "a", "b"]);
-    for i in 0..40 {
+    for i in 0..540 {
         push(&mut v, Content::Text(i.to_string()));
     }
-    assert_eq!(v.len(), 25);
-    assert_eq!(v[0].content, Content::Text("39".into()));
+    assert_eq!(v.len(), MAX);
+    assert_eq!(v.len(), 500);
+    assert_eq!(v[0].content, Content::Text("539".into()));
     assert_eq!(preview_text("x\n  y\tz"), "x\ny z");
     assert!(preview_text(&"й".repeat(300)).ends_with('…'));
 }
@@ -276,15 +277,15 @@ fn pins_do_not_count_toward_history_limit_or_get_truncated() {
         let idx = v.iter().position(|e| e.content == Content::Text(text.clone())).unwrap();
         toggle_pin(&mut v, idx);
     }
-    for i in 0..30 {
+    for i in 0..520 {
         push(&mut v, Content::Text(format!("item-{i}")));
     }
-    assert_eq!(v.len(), 50);
+    assert_eq!(v.len(), 25 + 500);
     assert_eq!(v.iter().filter(|e| e.pinned).count(), 25);
     let ordinary: Vec<_> = v.iter().filter(|e| !e.kept()).collect();
-    assert_eq!(ordinary.len(), 25);
-    assert_eq!(ordinary[0].content, Content::Text("item-29".into()));
-    assert_eq!(ordinary[24].content, Content::Text("item-5".into()));
+    assert_eq!(ordinary.len(), 500);
+    assert_eq!(ordinary[0].content, Content::Text("item-519".into()));
+    assert_eq!(ordinary[499].content, Content::Text("item-20".into()));
 
     let mut all_pins = vec![];
     for i in 0..30 {
@@ -321,6 +322,58 @@ fn repushing_a_pinned_entry_preserves_pin_order() {
     assert_eq!(v[3].content, Content::Text("x".into()));
     assert!(v[3].protected && !v[3].pinned);
     assert_eq!(v[4].content, Content::Text("y".into()));
+}
+
+#[test]
+fn pinned_cards_can_be_reordered_categorized_and_removed() {
+    let mut v = vec![];
+    for s in ["a", "b", "c", "d"] { push(&mut v, Content::Text(s.into())); }
+    for i in 0..3 { toggle_pin(&mut v, i); }
+    let contents = |v: &[Entry]| v.iter().map(|e| match &e.content { Content::Text(s) => s.clone(), _ => String::new() }).collect::<Vec<_>>();
+    // pinned order is d, c, b; a is ordinary
+    assert_eq!(contents(&v), ["d", "c", "b", "a"]);
+    assert!(reorder_pinned(&mut v, 0, 3));
+    assert_eq!(contents(&v), ["c", "b", "d", "a"], "pinned order follows the drag, unpinned stays below");
+    assert!(!reorder_pinned(&mut v, 2, 3));
+    assert_eq!(contents(&v), ["c", "b", "d", "a"], "dropping after the last pinned keeps it last");
+    assert!(reorder_pinned(&mut v, 1, 0));
+    assert_eq!(contents(&v), ["b", "c", "d", "a"]);
+    // new unpinned copies still go above older unpinned and below all pins
+    push(&mut v, Content::Text("e".into()));
+    assert_eq!(contents(&v), ["b", "c", "d", "e", "a"]);
+    set_category(&mut v, 0, "  Work ✨  ");
+    set_category(&mut v, 1, "Home");
+    assert_eq!(v[0].category, "Work ✨");
+    assert_eq!(categories(&v), ["Home", "Work ✨"]);
+    let len = v[0].category.len();
+    set_category(&mut v, 0, &"x".repeat(100));
+    assert_eq!(v[0].category.chars().count(), MAX_CATEGORY_CHARS);
+    assert_ne!(v[0].category.len(), len);
+    // re-pinning keeps the category; removal drops the card for good
+    let b_idx = v.iter().position(|e| matches!(&e.content, Content::Text(s) if s == "b")).unwrap();
+    toggle_pin(&mut v, b_idx);
+    let b_idx = v.iter().position(|e| matches!(&e.content, Content::Text(s) if s == "b")).unwrap();
+    toggle_pin(&mut v, b_idx);
+    assert_eq!(v.iter().find(|e| matches!(&e.content, Content::Text(s) if s == "b")).map(|e| e.category.as_str()), Some("x".repeat(MAX_CATEGORY_CHARS).as_str()));
+    let b_idx = v.iter().position(|e| matches!(&e.content, Content::Text(s) if s == "b")).unwrap();
+    remove(&mut v, b_idx);
+    assert!(contents(&v).iter().all(|s| s != "b"));
+}
+
+#[test]
+fn symbols_and_emojis_survive_preview_and_are_not_cut_in_half() {
+    let sample = "😀👨‍👩‍👧‍👦 ✓ ❤️ 🤖 · 中文";
+    assert_eq!(preview_text(sample), sample);
+    let many = "😀".repeat(300);
+    let p = preview_text(&many);
+    assert!(p.ends_with('…'));
+    assert_eq!(p.chars().count(), PREVIEW_CHARS + 1);
+    // A preview never ends with a dangling joiner or variation selector from a cut emoji sequence.
+    let seq = format!("{}👨‍👩‍👧‍👦", "a".repeat(238));
+    let p = preview_text(&seq);
+    assert!(p.ends_with('…'));
+    assert!(!p.contains("\u{200D}…"), "a cut never leaves a dangling zero-width joiner: {p:?}");
+    assert!(!p.contains("\u{FE0F}…"), "a cut never leaves a dangling variation selector: {p:?}");
 }
 
 #[test]

@@ -31,6 +31,8 @@ powershell -ExecutionPolicy Bypass -File scripts\shot-window.ps1 rust-settings o
 - `python -X utf8 scripts/check-adr-lines.py --base origin/main` (CI) checks the ADR-0001 file length: it warns over 300 lines
   and fails when your change takes a file over 500 or makes one already over 500 longer.
 - The installer has `test = false` (its manifest demands admin). A testable installer module gets its own `[[test]]` in `Cargo.toml`.
+- **After editing files (especially large ones), run `codegraph sync` from the repository root** so `.codegraph` and the
+  CodeGraph MCP tools see the latest file structure. Run it before finishing any change.
 - In unit tests texts are always Russian: use `lang!()` / `en!()` there, not `lang()`.
 
 ## Never without a person asking

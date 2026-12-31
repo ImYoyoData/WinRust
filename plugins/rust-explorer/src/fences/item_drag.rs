@@ -16,8 +16,9 @@ pub(crate) unsafe fn update_marquee_move(h: HWND, i: usize, lp: LPARAM) -> bool 
     if let Ok(mut fences) = FENCES.lock() {
         if let Some(f) = fences.get_mut(i) {
             let scroll = f.scroll.get();
+            let body = body_rect(rc.right, rc.bottom, f.tab_pos);
             let hits = match f.sheets.get(f.active) {
-                Some(sh) => marquee_hits_scroll(sh, rc.right, current.start, current.current, scroll),
+                Some(sh) => marquee_hits_scroll(sh, body, current.start, current.current, scroll),
                 None => vec![],
             };
             let mut sel = f.sel.borrow_mut();
@@ -55,27 +56,73 @@ pub(crate) fn item_reorder_target(i: usize, client: POINT, screen: POINT) -> Opt
     let f = fences.get(i)?;
     let sh = f.sheets.get(f.active)?;
     if rc.right <= 0 || rc.bottom <= 0 { return None; }
-    let target = item_drop_index_scroll(sh, rc.right, client, sh.items.len(), f.scroll.get())?;
+    let body = body_rect(rc.right, rc.bottom, f.tab_pos);
+    let target = item_drop_index_scroll(sh, body, client, sh.items.len(), f.scroll.get())?;
     let selected = f.sel.borrow();
     (!selected.items.is_empty() && !selected.items.contains(&target)).then_some(target)
 }
 
 /// Applies a manual drag inside the active sheet: moves the selected icons as a group to unselected destination
-/// `target`, keeps those icons selected at their new indices, saves the order, and repaints. True when moved.
+/// `target`, keeps those icons selected at their new indices, animates old-to-new cell shifts, saves the order and
+/// repaints. True when moved.
 pub(crate) fn reorder_items_at(h: HWND, i: usize, target: usize) -> bool {
+    let moved = apply_item_reorder(h, i, target, true);
+    if moved {
+        ensure_timer(h);
+    }
+    moved
+}
+
+/// Live reorder while dragging: same as `reorder_items_at` without saving yet; the drop commits it.
+pub(crate) fn reorder_items_live(h: HWND, i: usize, target: usize) -> bool {
+    apply_item_reorder(h, i, target, false)
+}
+
+fn apply_item_reorder(h: HWND, i: usize, target: usize, save_now: bool) -> bool {
+    let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    unsafe { GetClientRect(h, &mut rc) };
     let moved = FENCES.lock().ok().and_then(|mut fences| {
         let f = fences.get_mut(i)?;
         let active = f.active;
         let selected = f.sel.borrow().items.clone();
-        let sh = f.sheets.get_mut(active)?;
-        let new_sel = reorder_selected_items(&mut sh.items, &selected, target)?;
+        let body = body_rect(rc.right, rc.bottom, f.tab_pos);
+        let scroll = f.scroll.get();
+        let (old_pos, old_order): (Vec<(String, (i32, i32))>, Vec<usize>) = {
+            let sh = f.sheets.get(active)?;
+            let pos = sh.items.iter().enumerate().map(|(k, n)| (n.clone(), item_slot_xy(sh, body, scroll, k))).collect();
+            (pos, selected.clone())
+        };
+        let (new_sel, shifts) = {
+            let sh = f.sheets.get_mut(active)?;
+            let new_sel = reorder_selected_items(&mut sh.items, &selected, target)?;
+            let old: std::collections::HashMap<&str, (i32, i32)> = old_pos.iter().map(|(n, xy)| (n.as_str(), *xy)).collect();
+            let mut shifts: Vec<(String, f32, f32)> = Vec::new();
+            for (k, name) in sh.items.iter().enumerate() {
+                if let Some(&(ox, oy)) = old.get(name.as_str()) {
+                    let (nx, ny) = item_slot_xy(sh, body, scroll, k);
+                    let (dx, dy) = ((ox - nx) as f32, (oy - ny) as f32);
+                    if dx.abs() >= 0.5 || dy.abs() >= 0.5 { shifts.push((name.clone(), dx, dy)); }
+                }
+            }
+            (new_sel, shifts)
+        };
         let mut sel = f.sel.borrow_mut();
         sel.items = new_sel.clone();
         sel.anchor = new_sel.first().copied();
-        Some((selected, new_sel))
+        drop(sel);
+        {
+            let mut a = f.anim.borrow_mut();
+            for (name, dx, dy) in shifts {
+                let e = a.item_shifts.entry(name).or_insert((0.0, 0.0));
+                e.0 += dx;
+                e.1 += dy;
+            }
+            a.last_ms = ui::now();
+        }
+        Some((old_order, new_sel))
     });
     let Some((old, new_sel)) = moved else { return false };
-    save();
+    if save_now { save(); }
     unsafe { InvalidateRect(h, ptr::null(), 0); }
     trace(&format!("items fence{i} moved {old:?} -> {new_sel:?}"));
     true
@@ -92,6 +139,7 @@ pub(crate) unsafe fn update_item_drag_move(h: HWND, i: usize, lp: LPARAM) -> boo
         let mut g = ITEM_DRAG.lock().unwrap_or_else(|e| e.into_inner());
         let Some(d) = g.as_mut() else { return false };
         if d.fence != i { return false; }
+        d.last_pt = pt;
         if !d.dragging {
             let (tx, ty) = unsafe { (GetSystemMetrics(SM_CXDRAG).max(sc(4)), GetSystemMetrics(SM_CYDRAG).max(sc(4))) };
             if !drag_passed(sp.x - d.start_x, sp.y - d.start_y, tx, ty) { return true; }
@@ -100,15 +148,26 @@ pub(crate) unsafe fn update_item_drag_move(h: HWND, i: usize, lp: LPARAM) -> boo
         } else { (false, true) }
     };
     let target = if dragging { item_reorder_target(i, pt, sp) } else { None };
+    let mut reordered = false;
+    if let Some(t) = target {
+        // Live preview: reorder the grid as soon as the pointer crosses a destination cell; the other icons
+        // animate to their new slots while the dragged selection stays under the pointer.
+        if reorder_items_live(h, i, t) {
+            reordered = true;
+            ensure_timer(h);
+        }
+    }
     let changed = {
         let mut g = ITEM_DRAG.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(d) = g.as_mut() {
-            if d.target != target { d.target = target; true } else { false }
+            // after a live reorder the cell under the pointer is the moved selection itself; clear the wash
+            let next = if reordered { None } else { target };
+            if d.target != next { d.target = next; true } else { false }
         } else { false }
     };
     if started { trace(&format!("items fence{i} drag started")); }
-    if started || changed { invalidate_fence(i); }
-    if changed { trace(&format!("items fence{i} reorder target {target:?}")); }
+    if started || changed || reordered { invalidate_fence(i); }
+    if changed || reordered { trace(&format!("items fence{i} reorder target {target:?} live={reordered}")); }
     unsafe { SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEALL)); }
     true
 }

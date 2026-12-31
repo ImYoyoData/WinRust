@@ -39,6 +39,7 @@ impl Glass {
         let dock = Rect::from_center_size(vec2(area.center().x, area.max.y - h / 2.0 - 22.0), vec2(w, h));
         let radius = (h / 2.0) * (0.12 + 0.88 * self.round);
         ctx.theme.glass_tint = self.tint;
+        let was_dark = ctx.theme.dark;
         let dark = self.dark();
         ctx.theme.dark = dark;
         let ink = if dark { Color::WHITE } else { Color::gray(0.1) };
@@ -80,6 +81,6 @@ impl Glass {
                 }
             }
         });
-        ctx.theme.dark = true;
+        ctx.theme.dark = was_dark;
     }
 }

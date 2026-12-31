@@ -10,10 +10,12 @@ use super::store::*;
 /// What is under the pointer. A card is named by its place in the panel, which a search makes another than its place
 /// in the history: `search::real` has that one.
 unsafe fn current_hit(x: i32, y: i32) -> Option<Hit> {
+    let head = panel_head();
+    let cats = PANEL.with_borrow(|p| p.as_ref().map(|s| s.categories.clone()).unwrap_or_default());
     search::with_view(|v| {
-        let (_, ph) = content_and_panel_h(v);
+        let (_, ph) = content_and_panel_h(v, head);
         let scroll = PANEL.with_borrow(|p| p.as_ref().map_or(0, |s| s.scroll));
-        hit_test(v, scroll, ph, x, y)
+        hit_test(v, scroll, ph, x, y, &cats, head)
     })
 }
 
@@ -24,11 +26,54 @@ unsafe fn acted_hit(x: i32, y: i32) -> Option<Hit> {
         Hit::Remove(i) => Hit::Remove(search::real(i)?),
         Hit::Protect(i) => Hit::Protect(search::real(i)?),
         Hit::Pin(i) => Hit::Pin(search::real(i)?),
+        Hit::Category(i) => Hit::Category(search::real(i)?),
         other => other,
     })
 }
 
+/// Typing in the inline category editor on a pinned card.
+unsafe fn edit_category_key(hw: HWND, vk: u16, lp: isize) {
+    let commit = match vk {
+        VK_ESCAPE => { PANEL.with_borrow_mut(|p| if let Some(st) = p.as_mut() { st.cat_edit = None; }); false }
+        VK_RETURN => true,
+        _ => {
+            let typed = if vk == VK_BACK {
+                Vec::new()
+            } else {
+                let target = PANEL.with_borrow(|p| p.as_ref().map_or(null_mut(), |st| st.target));
+                search::chars(target, vk, lp)
+            };
+            PANEL.with_borrow_mut(|p| {
+                if let Some(st) = p.as_mut() {
+                    if let Some(ed) = st.cat_edit.as_mut() {
+                        if vk == VK_BACK {
+                            ed.text.pop();
+                        } else {
+                            for c in typed {
+                                if c.is_control() { continue; }
+                                if ed.text.chars().count() < MAX_CATEGORY_CHARS { ed.text.push(c); }
+                            }
+                        }
+                    }
+                }
+            });
+            false
+        }
+    };
+    if commit {
+        let edited = PANEL.with_borrow_mut(|p| p.as_mut().and_then(|st| st.cat_edit.take()));
+        if let Some(ed) = edited {
+            edit(hw, |v| set_category(v, ed.idx, &ed.text));
+        }
+    }
+    InvalidateRect(hw, null(), 0);
+}
+
 unsafe fn on_key(hw: HWND, vk: u16, lp: isize) {
+    if PANEL.with_borrow(|p| p.as_ref().is_some_and(|st| st.cat_edit.is_some())) {
+        edit_category_key(hw, vk, lp);
+        return;
+    }
     let len = search::with_view(|v| v.len());
     let searching = PANEL.with_borrow(|p| p.as_ref().is_some_and(|st| !st.query.is_empty()));
     match vk {
@@ -59,7 +104,8 @@ unsafe fn on_key(hw: HWND, vk: u16, lp: isize) {
         }
         VK_HOME | VK_END | VK_PRIOR | VK_NEXT if len > 0 => {
             let Some(sel) = PANEL.with_borrow(|p| p.as_ref().map(|st| st.sel)) else { return };
-            let to = search::with_view(|v| jump(&card_spans(v), content_and_panel_h(v).1 - HEAD_H, sel, vk));
+            let head = panel_head();
+            let to = search::with_view(|v| jump(&card_spans(v), content_and_panel_h(v, head).1 - head, sel, vk));
             PANEL.with_borrow_mut(|p| if let Some(st) = p.as_mut() { st.sel = to });
             ensure_visible(to);
             InvalidateRect(hw, null(), 0);
@@ -107,13 +153,13 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         WM_TIMER if wp == CLOSE_TIMER => {
             // A no-activate panel never gets WA_INACTIVE, so light-dismiss by polling for a click
             // outside our rect. Skip while dragging: the pointer legitimately leaves the rect then.
-            let (dragging, target) = PANEL.with_borrow(|p| p.as_ref().map_or((false, null_mut()), |s| (s.dragging, s.target)));
+            let (dragging, target, card_drag) = PANEL.with_borrow(|p| p.as_ref().map_or((false, null_mut(), false), |s| (s.dragging, s.target, s.drag.is_some())));
             let fg = GetForegroundWindow();
             if !fg.is_null() && fg != target && !target.is_null() && crate::layout_state::pid_of(target) != std::process::id() {
                 close_panel(); // Alt+Tab, or a window that opened: the keys and the paste belong to it now
                 return 0;
             }
-            if clicked() && !dragging {
+            if clicked() && !dragging && !card_drag {
                 let mut pt: POINT = zeroed();
                 let mut rc: RECT = zeroed();
                 if GetCursorPos(&mut pt) != 0 && GetWindowRect(hw, &mut rc) != 0 && PtInRect(&rc, pt) == 0 {
@@ -127,6 +173,18 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             0
         }
         WM_MOUSEMOVE => {
+            if PANEL.with_borrow(|p| p.as_ref().is_some_and(|s| s.drag.is_some())) {
+                PANEL.with_borrow_mut(|p| {
+                    if let Some(st) = p.as_mut() {
+                        if let Some(d) = st.drag.as_mut() {
+                            d.cur_y = y;
+                            if (y - d.start_y).abs() > crate::sc(4) { d.moved = true; }
+                        }
+                    }
+                });
+                InvalidateRect(hw, null(), 0);
+                return 0;
+            }
             let hit = current_hit(x, y);
             let mut need_paint = false;
             PANEL.with_borrow_mut(|p| {
@@ -172,10 +230,40 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                         st.dragging = false;
                     }
                 });
+            } else if let Some(Hit::Card(i)) = current_hit(x, y) {
+                let hist_idx = search::real(i);
+                let can_drag = PANEL.with_borrow(|p| p.as_ref().is_some_and(|s| s.filter.is_none() && s.query.is_empty()));
+                let pinned = hist_idx.is_some_and(|k| HIST.with_borrow(|v| v.get(k).is_some_and(|e| e.pinned)));
+                if can_drag && pinned {
+                    if let Some(idx) = hist_idx {
+                        PANEL.with_borrow_mut(|p| {
+                            if let Some(st) = p.as_mut() {
+                                st.cat_edit = None;
+                                st.drag = Some(CardDrag { from: idx, start_y: y, cur_y: y, moved: false });
+                            }
+                        });
+                        SetCapture(hw);
+                    }
+                }
             }
             0
         }
         WM_LBUTTONUP => {
+            let drag = PANEL.with_borrow_mut(|p| p.as_mut().and_then(|st| st.drag.take()));
+            if let Some(d) = drag {
+                ReleaseCapture();
+                if d.moved {
+                    let head = panel_head();
+                    let to = search::with_view(|v| {
+                        let scroll = PANEL.with_borrow(|p| p.as_ref().map_or(0, |s| s.scroll));
+                        pinned_drop_pos(v, scroll, head, d.cur_y)
+                    });
+                    edit(hw, |v| { let _ = reorder_pinned(v, d.from, to); });
+                } else {
+                    paste_index(d.from);
+                }
+                return 0;
+            }
             match acted_hit(x, y) {
                 Some(Hit::Close) => close_panel(),
                 Some(Hit::Clear) => {
@@ -190,9 +278,38 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                 Some(Hit::Pin(i)) => {
                     edit(hw, |v| toggle_pin(v, i));
                 }
+                Some(Hit::Chip(i)) => {
+                    let next = if i == 0 { None } else { PANEL.with_borrow(|p| p.as_ref().and_then(|st| st.categories.get(i - 1).cloned())) };
+                    PANEL.with_borrow_mut(|p| {
+                        if let Some(st) = p.as_mut() {
+                            st.filter = next;
+                            st.sel = 0;
+                            st.scroll = 0;
+                            st.cat_edit = None;
+                        }
+                    });
+                    resize_and_repaint(hw);
+                }
+                Some(Hit::Category(i)) => {
+                    let text = HIST.with_borrow(|v| v.get(i).map(|e| e.category.clone()).unwrap_or_default());
+                    PANEL.with_borrow_mut(|p| {
+                        if let Some(st) = p.as_mut() {
+                            st.cat_edit = Some(CategoryEdit { idx: i, text });
+                        }
+                    });
+                    InvalidateRect(hw, null(), 0);
+                }
                 Some(Hit::Card(i)) => paste_index(i),
                 None => {}
             }
+            0
+        }
+        WM_CAPTURECHANGED => {
+            PANEL.with_borrow_mut(|p| {
+                if let Some(st) = p.as_mut() {
+                    st.drag = None;
+                }
+            });
             0
         }
         WM_RBUTTONUP => {
@@ -212,9 +329,10 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         }
         WM_MOUSEWHEEL => {
             let delta = (wp >> 16) as i16 as i32;
+            let head = panel_head();
             search::with_view(|v| {
-                let (_, ph) = content_and_panel_h(v);
-                let ms = max_scroll(v, ph);
+                let (_, ph) = content_and_panel_h(v, head);
+                let ms = max_scroll(v, ph, head);
                 PANEL.with_borrow_mut(|p| {
                     if let Some(st) = p.as_mut() {
                         st.scroll = (st.scroll - delta / 3).clamp(0, ms);
@@ -231,9 +349,10 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         winrust_common::touch::WM_GESTURE => {
             if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
                 if dy != 0 {
+                    let head = panel_head();
                     search::with_view(|v| {
-                        let (_, ph) = content_and_panel_h(v);
-                        let ms = max_scroll(v, ph);
+                        let (_, ph) = content_and_panel_h(v, head);
+                        let ms = max_scroll(v, ph, head);
                         PANEL.with_borrow_mut(|p| {
                             if let Some(st) = p.as_mut() {
                                 st.scroll = st.scroll.saturating_add(dy).clamp(0, ms);
@@ -264,15 +383,15 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
     }
 }
 
-/// A change the user makes in the panel. The pinned texts are written down when it is one of theirs.
+/// A change the user makes in the panel; the whole history is persisted when anything changed.
 unsafe fn edit(hw: HWND, change: impl FnOnce(&mut Vec<Entry>)) {
-    let pins = HIST.with_borrow_mut(|v| {
+    let changed = HIST.with_borrow_mut(|v| {
         let before = saved::pack(v);
         change(v);
-        Some(saved::pack(v)).filter(|now| *now != before)
+        saved::pack(v) != before
     });
-    if let Some(pins) = pins {
-        saved::write(&pins);
+    if changed {
+        HIST.with_borrow(|v| saved::write(v));
     }
     resize_and_repaint(hw);
 }

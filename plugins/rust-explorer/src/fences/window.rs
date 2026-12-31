@@ -56,8 +56,8 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_GETMINMAXINFO => {
             if lp != 0 {
                 let mm = &mut *(lp as *mut MINMAXINFO);
-                let sheets = FENCES.lock().map(|f| f.get(i).map(|f| f.sheets.len()).unwrap_or(1)).unwrap_or(1);
-                mm.ptMinTrackSize.x = min_fence_width(sheets);
+                let min_w = FENCES.lock().map(|f| f.get(i).map(|f| min_fence_width_at(f.tab_pos)).unwrap_or_else(|| min_fence_width(1))).unwrap_or_else(|_| min_fence_width(1));
+                mm.ptMinTrackSize.x = min_w;
             }
             0
         }
@@ -78,8 +78,8 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         let ratio = if old > 0 && old != new_dpi { new_dpi as f32 / old as f32 } else { 1.0 };
                         // Keep the fence's logical size across monitors with different scaling, and use Windows'
                         // suggested position (clamped to the new monitor) so coordinates stay physical virtual-screen.
-                        let fw = ((f.w as f32) * ratio).round().max(min_fence_width(f.sheets.len()) as f32) as i32;
-                        let fh = ((f.h as f32) * ratio).round().max(min_fence_height() as f32) as i32;
+                        let fw = ((f.w as f32) * ratio).round().max(min_fence_width_at(f.tab_pos) as f32) as i32;
+                        let fh = ((f.h as f32) * ratio).round().max(min_fence_height_at(f.tab_pos) as f32) as i32;
                         let (nx, ny) = if lp != 0 {
                             let sug = &*(lp as *const RECT);
                             let m = monitors();
@@ -98,7 +98,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             0
         }
-        WM_RENAME_TAB => { open_tab_edit(h, wp); 0 }
+        WM_RENAME_TAB => { match lp { 1 => open_fence_title_edit(h, wp), 2 => open_rule_edit(h, wp), _ => open_tab_edit(h, wp) } 0 }
         WM_PAINT => {
             // a layered window: the paint validates the region and draws the whole surface through UpdateLayeredWindow
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
@@ -114,69 +114,69 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
             GetClientRect(h, &mut rc);
             // the live client size, not the saved one: the two drift apart while a drag is in progress
-            let w = rc.right - rc.left;
+            let (w, ht) = (rc.right - rc.left, rc.bottom - rc.top);
             let n = FENCES.lock().ok().and_then(|f| f.get(i).and_then(|f| f.sheets.get(f.active)).map(|s| s.items.len())).unwrap_or(0);
             // the edges resize through WM_NCHITTEST (the system), so only the client area arrives here
-            if pt.y < title_h() {
-                clear_selections(); // pressing a tab, a control or blank title-bar space cancels item highlights
-                let (nsheets, active, tab_scroll, locked) = FENCES.lock().map(|f| f.get(i).map(|f| (f.sheets.len(), f.active, f.tab_scroll.get(), f.locked)).unwrap_or((0, 0, 0, false))).unwrap_or((0, 0, 0, false));
-                let scrolled = ensure_active_visible(w, nsheets, active, tab_scroll);
-                if scrolled != tab_scroll { if let Ok(f) = FENCES.lock() { if let Some(f) = f.get(i) { f.tab_scroll.set(scrolled); } } }
-                let layout = title_layout(w, nsheets, scrolled);
-                if let Some(ctrl) = control_at(&layout, pt) {
-                    match ctrl {
-                        TitleControl::Fold => toggle_collapsed(h, i),
-                        TitleControl::Lock => {
-                            if let Ok(mut f) = FENCES.lock() { if let Some(f) = f.get_mut(i) { f.locked = !f.locked; } }
-                            save();
-                            InvalidateRect(h, ptr::null(), 0);
-                        }
-                        TitleControl::Plus if !locked => {
-                            trace("down plus");
-                            let added = FENCES.lock().ok().and_then(|mut f| {
-                                let f = f.get_mut(i)?;
-                                if f.sheets.len() >= MAX_SHEETS { return None; }
-                                let n = f.sheets.len() + 1;
-                                f.sheets.push(Sheet::new(&default_sheet_title(n)));
-                                f.active = f.sheets.len() - 1;
-                                f.sel.borrow_mut().clear();
-                                f.scroll.set(0);
-                                Some(())
-                            });
-                            if added.is_some() { fit_min_width(h, i); save(); InvalidateRect(h, ptr::null(), 0); }
-                        }
-                        _ => {}
+            clear_selections(); // pressing a tab, a control, blank title/body or the tab strip cancels item highlights
+            let (nsheets, active, tab_scroll, locked, tab_pos) = FENCES.lock().map(|f| f.get(i).map(|f| (f.sheets.len(), f.active, f.tab_scroll.get(), f.locked, f.tab_pos)).unwrap_or((0, 0, 0, false, TabPos::Top))).unwrap_or((0, 0, 0, false, TabPos::Top));
+            let scrolled = ensure_active_visible(w, ht, nsheets, active, tab_scroll, tab_pos);
+            if scrolled != tab_scroll { if let Ok(f) = FENCES.lock() { if let Some(f) = f.get(i) { f.tab_scroll.set(scrolled); } } }
+            let layout = fence_layout(w, ht, nsheets, scrolled, tab_pos);
+            if let Some(ctrl) = control_at(&layout, pt) {
+                match ctrl {
+                    TitleControl::Fold => toggle_collapsed(h, i),
+                    TitleControl::Lock => {
+                        if let Ok(mut f) = FENCES.lock() { if let Some(f) = f.get_mut(i) { f.locked = !f.locked; } }
+                        save();
+                        InvalidateRect(h, ptr::null(), 0);
                     }
-                    return 0;
-                }
-                if let Some(k) = tab_at(&layout, pt.x) {
-                    trace(&format!("fence{i} down tab{k}"));
-                    // commit an open rename before the active tab changes, else its deferred focus-loss commit would land on tab k
-                    close_tab_edit(true);
-                    let switched = FENCES.lock().ok().is_some_and(|mut f| f.get_mut(i).is_some_and(|f| {
-                        let old = f.active;
-                        let switched = old != k;
-                        f.active = k;
-                        f.sel.borrow_mut().clear();
-                        f.scroll.set(0);
-                        if switched { slide_sheet(f, k as i32 - old as i32); }
-                        switched
-                    }));
-                    if switched { save(); ensure_timer(h); } // remember where each fence was left, beyond this session
-                    InvalidateRect(h, ptr::null(), 0);
-                    if !locked {
-                        // a plain click switches here; moving past the drag threshold turns the press into a sheet drag
-                        let mut sp = pt; ClientToScreen(h, &mut sp);
-                        *SHEET_DRAG.lock().unwrap_or_else(|e| e.into_inner()) = Some(SheetDrag {
-                            fence: i, from: k, start_x: sp.x, start_y: sp.y,
-                            grab_x: pt.x - layout.tabs[k].left, grab_y: pt.y - sc(4), dragging: false, target: None,
+                    TitleControl::Plus if !locked => {
+                        trace("down plus");
+                        let added = FENCES.lock().ok().and_then(|mut f| {
+                            let f = f.get_mut(i)?;
+                            if f.sheets.len() >= MAX_SHEETS { return None; }
+                            let n = f.sheets.len() + 1;
+                            f.sheets.push(Sheet::new(&default_sheet_title(n)));
+                            f.active = f.sheets.len() - 1;
+                            f.sel.borrow_mut().clear();
+                            f.scroll.set(0);
+                            Some(())
                         });
-                        SetCapture(h);
+                        if added.is_some() { fit_min_width(h, i); save(); InvalidateRect(h, ptr::null(), 0); }
                     }
-                    return 0;
+                    _ => {}
                 }
+                return 0;
+            }
+            if let Some(k) = tab_at(&layout, pt) {
+                trace(&format!("fence{i} down tab{k}"));
+                // commit an open rename before the active tab changes, else its deferred focus-loss commit would land on tab k
+                close_tab_edit(true);
+                let switched = FENCES.lock().ok().is_some_and(|mut f| f.get_mut(i).is_some_and(|f| {
+                    let old = f.active;
+                    let switched = old != k;
+                    f.active = k;
+                    f.sel.borrow_mut().clear();
+                    f.scroll.set(0);
+                    if switched { slide_sheet(f, k as i32 - old as i32); }
+                    switched
+                }));
+                if switched { save(); ensure_timer(h); } // remember where each fence was left, beyond this session
+                InvalidateRect(h, ptr::null(), 0);
+                if !locked {
+                    // a plain click switches here; moving past the drag threshold turns the press into a sheet drag
+                    let mut sp = pt; ClientToScreen(h, &mut sp);
+                    *SHEET_DRAG.lock().unwrap_or_else(|e| e.into_inner()) = Some(SheetDrag {
+                        fence: i, from: k, start_x: sp.x, start_y: sp.y,
+                        grab_x: pt.x - layout.tabs[k].left, grab_y: pt.y - layout.tabs[k].top, dragging: false, target: None,
+                    });
+                    SetCapture(h);
+                }
+                return 0;
+            }
+            if pt.y < title_h() {
                 if locked { return 0; }
-                // the title bar: move the fence. The track stores SCREEN coordinates: the window moves under the
+                // the title row: move the fence. The track stores SCREEN coordinates: the window moves under the
                 // pointer during the drag, so client coordinates would shift with every step and the fence lagged
                 let mut sp = pt; ClientToScreen(h, &mut sp);
                 let mut origin = POINT { x: 0, y: 0 };
@@ -187,9 +187,12 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 SetCapture(h);
                 return 0;
             }
+            // a gap inside the tab strip (not a tab) or the side tab column's padding does nothing
+            if pt.x >= layout.strip.left && pt.x < layout.strip.right && pt.y >= layout.strip.top && pt.y < layout.strip.bottom { return 0; }
+            if !layout.horizontal && (pt.x < layout.body.left || pt.x >= layout.body.right) && pt.y >= title_h() { return 0; }
             if begin_scroll_drag(h, i, pt) { SetCapture(h); return 0; }
             let scroll = FENCES.lock().ok().and_then(|f| f.get(i).map(|f| f.scroll.get())).unwrap_or(0);
-            let item_hit = FENCES.lock().ok().and_then(|f| f.get(i).and_then(|f| f.sheets.get(f.active)).and_then(|sh| item_at_scroll(pt, sh, w, n, scroll)));
+            let item_hit = FENCES.lock().ok().and_then(|f| f.get(i).and_then(|f| f.sheets.get(f.active)).and_then(|sh| item_at_scroll(pt, sh, layout.body, n, scroll)));
             if let Some(k) = item_hit {
                 trace(&format!("fence{i} down item{k}"));
                 let ctrl = GetKeyState(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL as i32) < 0;
@@ -197,12 +200,26 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 if let Some(mut d) = press_item(i, k, ctrl, shift) {
                     let mut sp = pt; ClientToScreen(h, &mut sp);
                     d.start_x = sp.x; d.start_y = sp.y;
+                    // pointer offset inside the first selected item's cell so the floating selection stays under the pointer
+                    let (gx, gy) = FENCES.lock().ok().and_then(|f| {
+                        let f = f.get(i)?;
+                        let sh = f.sheets.get(f.active)?;
+                        let anchor = f.sel.borrow().items.iter().copied().min().unwrap_or(k);
+                        let (x, y, ..) = match sh.view {
+                            View::Icons => icon_slot_scroll(anchor, layout.body, sh.scale, scroll),
+                            View::List => { let (y, _) = list_slot_scroll(anchor, layout.body, scroll); (layout.body.left + PAD, y, 0, 0) }
+                        };
+                        Some((pt.x - x, pt.y - y))
+                    }).unwrap_or((0, 0));
+                    d.grab_offset = (gx, gy);
+                    d.last_pt = pt;
                     *ITEM_DRAG.lock().unwrap_or_else(|e| e.into_inner()) = Some(d);
                     SetCapture(h);
                 }
                 InvalidateRect(h, ptr::null(), 0);
                 return 0;
             }
+            if pt.x < layout.body.left || pt.x >= layout.body.right || pt.y < layout.body.top || pt.y >= layout.body.bottom { return 0; }
             clear_selections(); // blank body of a fence: same as clicking its chrome
             // Holding the left button on blank space starts a rubber-band selection over the active sheet's items.
             let start = POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 };
@@ -218,20 +235,18 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             // maps the same cell to another index, so the tail icon opened a different file
             let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
             GetClientRect(h, &mut rc);
-            let w = rc.right - rc.left;
-            // a double click on a tab renames it; on blank title bar it folds/unfolds the fence with an animation
-            if pt.y < title_h() {
-                let (nsheets, active, tab_scroll) = FENCES.lock().map(|f| f.get(i).map(|f| (f.sheets.len(), f.active, f.tab_scroll.get())).unwrap_or((0, 0, 0))).unwrap_or((0, 0, 0));
-                let scrolled = ensure_active_visible(w, nsheets, active, tab_scroll);
-                let layout = title_layout(w, nsheets, scrolled);
-                if control_at(&layout, pt).is_some() { return 0; }
-                if tab_at(&layout, pt.x).is_some() { open_tab_edit(h, i); return 0; }
-                toggle_collapsed(h, i);
-                return 0;
-            }
+            let (w, ht) = (rc.right - rc.left, rc.bottom - rc.top);
+            let (nsheets, active, tab_scroll, tab_pos) = FENCES.lock().map(|f| f.get(i).map(|f| (f.sheets.len(), f.active, f.tab_scroll.get(), f.tab_pos)).unwrap_or((0, 0, 0, TabPos::Top))).unwrap_or((0, 0, 0, TabPos::Top));
+            let scrolled = ensure_active_visible(w, ht, nsheets, active, tab_scroll, tab_pos);
+            let layout = fence_layout(w, ht, nsheets, scrolled, tab_pos);
+            if control_at(&layout, pt).is_some() { return 0; }
+            if tab_at(&layout, pt).is_some() { open_tab_edit(h, i); return 0; }
+            // a double click on the main title row renames the fence (the fold control still folds it)
+            if pt.y < title_h() { open_fence_title_edit(h, i); return 0; }
+            if pt.x >= layout.strip.left && pt.x < layout.strip.right && pt.y >= layout.strip.top && pt.y < layout.strip.bottom { return 0; }
             let n = FENCES.lock().ok().and_then(|f| f.get(i).and_then(|f| f.sheets.get(f.active)).map(|s| s.items.len())).unwrap_or(0);
             let hit = FENCES.lock().ok().and_then(|f| f.get(i).and_then(|f| {
-                f.sheets.get(f.active).and_then(|sh| item_at_scroll(pt, sh, w, n, f.scroll.get()))
+                f.sheets.get(f.active).and_then(|sh| item_at_scroll(pt, sh, layout.body, n, f.scroll.get()))
             }));
             if let Some(k) = hit {
                 let target = (|| {
@@ -345,6 +360,8 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         // Over the dragged cells themselves: no-op. Outside all fences on the desktop: release.
                         if let Some(target) = item_reorder_target(i, pt, drop) { reorder_items_at(h, i, target); }
                         else { finish_item_drag(h, i, drop); }
+                        // live drag reordering already changed the sheet order; always persist the final arrangement
+                        save();
                     } else if d.collapse_on_up {
                         if let Ok(mut fences) = FENCES.lock() {
                             if let Some(f) = fences.get_mut(i) { f.sel.borrow_mut().select_only(d.item); }

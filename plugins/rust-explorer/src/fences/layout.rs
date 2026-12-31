@@ -2,26 +2,42 @@ use super::*;
 
 // ---------- layout ----------
 
-/// The place of item `i` of the sheet shown at `w` wide, icons view: (x, y, cell_w, cell_h) of its cell. The cell
-/// is the desktop's own for the sheet's preset (icon + the room its label needs), so a fence spaces its icons
-/// exactly like the desktop does.
+/// A wide body for legacy layout-only test helpers (height is irrelevant for x/hit tests).
 #[cfg(test)]
-pub(crate) fn icon_slot(i: usize, w: i32, scale: u32) -> (i32, i32, i32, i32) { icon_slot_scroll(i, w, scale, 0) }
+fn test_body(w: i32) -> RECT { body_rect(w, 100_000, TabPos::Top) }
 
-/// The cell of item `i` shifted up by `scroll` client pixels.
-pub(crate) fn icon_slot_scroll(i: usize, w: i32, scale: u32, scroll: i32) -> (i32, i32, i32, i32) {
+/// The place of item `i` of the sheet shown at `w` wide, icons view: (x, y, cell_w, cell_h) of its cell. The cell
+/// follows the desktop's own icon cell for the sheet's preset, stretched across the full body width so no blank
+/// column of space is left on the right; a fence spaces its icons like the desktop does.
+#[cfg(test)]
+pub(crate) fn icon_slot(i: usize, w: i32, scale: u32) -> (i32, i32, i32, i32) { icon_slot_scroll(i, test_body(w), scale, 0) }
+
+/// The cell of item `i` inside `body` (relative to fence client coordinates), shifted up by `scroll` pixels.
+pub(crate) fn icon_slot_scroll(i: usize, body: RECT, scale: u32, scroll: i32) -> (i32, i32, i32, i32) {
     let (_, cw, ch) = crate::desk_metrics::desktop_metrics(scale);
     let (cw, ch) = (sc(cw).max(1), sc(ch).max(1));
-    let cols = ((w - PAD * 2) / cw).max(1);
-    ((i as i32 % cols) * cw + PAD, (i as i32 / cols) * ch + PAD + title_h() - scroll, cw, ch)
+    let avail = (body.right - body.left - PAD * 2).max(1);
+    let cols = (avail / cw).max(1);
+    let cell_w = (avail / cols).max(cw);
+    let x = body.left + PAD + (i as i32 % cols) * cell_w;
+    let y = body.top + PAD + (i as i32 / cols) * ch - scroll;
+    (x, y, cell_w, ch)
 }
 
 /// The row of item `i` of the sheet, list view: its y and height.
 #[cfg(test)]
-pub(crate) fn list_slot(i: usize) -> (i32, i32) { list_slot_scroll(i, 0) }
+pub(crate) fn list_slot(i: usize) -> (i32, i32) { list_slot_scroll(i, test_body(400), 0) }
 
-/// The same list row shifted up by `scroll` client pixels.
-pub(crate) fn list_slot_scroll(i: usize, scroll: i32) -> (i32, i32) { (PAD + title_h() + i as i32 * sc(ROW) - scroll, sc(ROW)) }
+/// The same list row inside `body`, shifted up by `scroll` client pixels.
+pub(crate) fn list_slot_scroll(i: usize, body: RECT, scroll: i32) -> (i32, i32) { (body.top + PAD + i as i32 * sc(ROW) - scroll, sc(ROW)) }
+
+/// Top-left pixel of item `k` (icons or list) inside `body` at scroll offset, used by the live reorder animation.
+pub(crate) fn item_slot_xy(sh: &Sheet, body: RECT, scroll: i32, k: usize) -> (i32, i32) {
+    match sh.view {
+        View::Icons => { let (x, y, ..) = icon_slot_scroll(k, body, sh.scale, scroll); (x, y) }
+        View::List => { let (y, _) = list_slot_scroll(k, body, scroll); (body.left + PAD, y) }
+    }
+}
 
 /// The non-client code for a borderless fence: each side resizes only along its own axis, only a corner is diagonal,
 /// and everything else (the tabs' blank title-bar area included) stays client area for the fence's own handling.
@@ -50,17 +66,20 @@ pub(crate) fn fit_min_width(h: HWND, i: usize) {
     let grown = FENCES.lock().ok().and_then(|mut f| {
         let f = f.get_mut(i)?;
         if f.locked { return None; }
-        let w = crate::ui::at_dpi_of(h, || min_fence_width(f.sheets.len()));
+        let w = crate::ui::at_dpi_of(h, || min_fence_width_at(f.tab_pos));
         if f.w >= w { return None; }
         f.w = w;
-        f.h = f.h.max(min_fence_height());
+        f.h = f.h.max(crate::ui::at_dpi_of(h, || min_fence_height_at(f.tab_pos)));
         Some(())
     });
     if grown.is_some() { apply_geometry(h, i); }
 }
 
-/// The narrowest fence height that keeps its title bar plus a small body.
-pub(crate) fn min_fence_height() -> i32 { title_h() + sc(PAD) * 2 }
+/// The narrowest fence height that keeps its header row, tab row when horizontal, plus a small body.
+pub(crate) fn min_fence_height() -> i32 { title_h() + PAD * 2 }
+pub(crate) fn min_fence_height_at(pos: TabPos) -> i32 {
+    title_h() + if matches!(pos, TabPos::Top | TabPos::Bottom) { tab_row_h() } else { 0 } + PAD * 2
+}
 
 /// Keeps the stored size in step with the window on every WM_SIZE, not only at the end of a system resize: a
 /// missed WM_EXITSIZEMOVE left f.w stale, the double click hit-tested another cell, and fit_min_width then snapped
@@ -79,7 +98,7 @@ pub(crate) fn note_size(h: HWND, i: usize, wp: WPARAM, lp: LPARAM) {
             let _ = sync_fence_scroll(f, w, ht);
             clamped_scroll = f.scroll.get() != scroll_before;
             let tab_before = f.tab_scroll.get();
-            let next = ensure_active_visible(w, f.sheets.len(), f.active, tab_before);
+            let next = ensure_active_visible(w, ht, f.sheets.len(), f.active, tab_before, f.tab_pos);
             if next != tab_before { f.tab_scroll.set(next); tab_scroll_changed = true; }
         }
     }
@@ -93,7 +112,7 @@ pub(crate) fn exit_size_move(h: HWND, i: usize) {
     if let Ok(mut f) = FENCES.lock() {
         if let Some(f) = f.get_mut(i) {
             if f.locked || f.collapsed { return; }
-            f.x = rc.left; f.y = rc.top; f.w = rc.right - rc.left; f.h = (rc.bottom - rc.top).max(min_fence_height());
+            f.x = rc.left; f.y = rc.top; f.w = rc.right - rc.left; f.h = (rc.bottom - rc.top).max(min_fence_height_at(f.tab_pos));
             let _ = sync_fence_scroll(f, f.w, f.h);
         }
     }
@@ -204,16 +223,16 @@ fn approx_label_width(label: &str) -> i32 {
 /// Hit-testing is tightened to the actual icon + label bounds so clicking or right-clicking blank space inside a cell
 /// or past the end of a list label targets the fence background rather than an adjacent file.
 #[cfg(test)]
-pub(crate) fn item_at(pt: POINT, sh: &Sheet, w: i32, n: usize) -> Option<usize> { item_at_scroll(pt, sh, w, n, 0) }
+pub(crate) fn item_at(pt: POINT, sh: &Sheet, w: i32, n: usize) -> Option<usize> { item_at_scroll(pt, sh, test_body(w), n, 0) }
 
-/// The same, with the active sheet scrolled up by `scroll` pixels. Nothing in the title bar is ever hit.
-pub(crate) fn item_at_scroll(pt: POINT, sh: &Sheet, w: i32, n: usize, scroll: i32) -> Option<usize> {
-    if pt.y < title_h() { return None; }
+/// The same, inside `body`, with the active sheet scrolled up by `scroll` pixels. Nothing outside the body is hit.
+pub(crate) fn item_at_scroll(pt: POINT, sh: &Sheet, body: RECT, n: usize, scroll: i32) -> Option<usize> {
+    if pt.x < body.left || pt.x >= body.right || pt.y < body.top || pt.y >= body.bottom { return None; }
     let count = n.min(sh.items.len());
     for i in 0..count {
         match sh.view {
             View::Icons => {
-                let (x, y, cw, ch) = icon_slot_scroll(i, w, sh.scale, scroll);
+                let (x, y, cw, ch) = icon_slot_scroll(i, body, sh.scale, scroll);
                 if pt.x < x || pt.x >= x + cw || pt.y < y || pt.y >= y + ch { continue; }
                 let ipx = sc(sh.px());
                 let pad = sc(4);
@@ -238,8 +257,8 @@ pub(crate) fn item_at_scroll(pt: POINT, sh: &Sheet, w: i32, n: usize, scroll: i3
                 }
             }
             View::List => {
-                let (ly, ch) = list_slot_scroll(i, scroll);
-                let (x, cw) = (PAD, w - PAD * 2);
+                let (ly, ch) = list_slot_scroll(i, body, scroll);
+                let (x, cw) = (body.left + PAD, body.right - body.left - PAD * 2);
                 if pt.y < ly || pt.y >= ly + ch { continue; }
                 let label = crate::shown_name(&sh.items[i], true, item_path_and_kind(sh, &sh.items[i]).1);
                 let hit_w = (sc(24) + approx_label_width(&label)).min(cw);
@@ -254,19 +273,19 @@ pub(crate) fn item_at_scroll(pt: POINT, sh: &Sheet, w: i32, n: usize, scroll: i3
 /// rectangle is normalized, so dragging in any direction works; an empty or one-dimensional drag selects nothing.
 #[cfg(test)]
 pub(crate) fn marquee_hits(sheet: &Sheet, client_width: i32, start: POINT, end: POINT) -> Vec<usize> {
-    marquee_hits_scroll(sheet, client_width, start, end, 0)
+    marquee_hits_scroll(sheet, test_body(client_width), start, end, 0)
 }
 
-/// The same, taking the active vertical scroll offset.
-pub(crate) fn marquee_hits_scroll(sheet: &Sheet, client_width: i32, start: POINT, end: POINT, scroll: i32) -> Vec<usize> {
+/// The same, inside `body` and taking the active vertical scroll offset.
+pub(crate) fn marquee_hits_scroll(sheet: &Sheet, body: RECT, start: POINT, end: POINT, scroll: i32) -> Vec<usize> {
     let (l, r) = (start.x.min(end.x), start.x.max(end.x));
     let (t, b) = (start.y.min(end.y), start.y.max(end.y));
     if l == r || t == b { return vec![]; }
     let mut hits = vec![];
     for k in 0..sheet.items.len() {
         let (x, y, cw, ch) = match sheet.view {
-            View::Icons => icon_slot_scroll(k, client_width, sheet.scale, scroll),
-            View::List => (PAD, list_slot_scroll(k, scroll).0, client_width - PAD * 2, list_slot_scroll(k, scroll).1),
+            View::Icons => icon_slot_scroll(k, body, sheet.scale, scroll),
+            View::List => (body.left + PAD, list_slot_scroll(k, body, scroll).0, body.right - body.left - PAD * 2, list_slot_scroll(k, body, scroll).1),
         };
         if x < r && x + cw > l && y < b && y + ch > t { hits.push(k); }
     }
@@ -278,22 +297,25 @@ pub(crate) fn marquee_hits_scroll(sheet: &Sheet, client_width: i32, start: POINT
 /// strip is not a drop target. None when the sheet is empty or the pointer is above the items.
 #[cfg(test)]
 pub(crate) fn item_drop_index(sheet: &Sheet, client_width: i32, pt: POINT, n: usize) -> Option<usize> {
-    item_drop_index_scroll(sheet, client_width, pt, n, 0)
+    item_drop_index_scroll(sheet, test_body(client_width), pt, n, 0)
 }
 
-/// The same, taking the active vertical scroll offset.
-pub(crate) fn item_drop_index_scroll(sheet: &Sheet, client_width: i32, pt: POINT, n: usize, scroll: i32) -> Option<usize> {
-    if n == 0 || pt.y < title_h() || (scroll == 0 && pt.y < PAD + title_h()) { return None; }
+/// The same, inside `body` and taking the active vertical scroll offset.
+pub(crate) fn item_drop_index_scroll(sheet: &Sheet, body: RECT, pt: POINT, n: usize, scroll: i32) -> Option<usize> {
+    if n == 0 || pt.x < body.left || pt.x >= body.right || pt.y < body.top || pt.y >= body.bottom { return None; }
+    if scroll == 0 && pt.y < body.top + PAD { return None; }
     let raw = match sheet.view {
         View::Icons => {
             let (_, cw, ch) = crate::desk_metrics::desktop_metrics(sheet.scale);
             let (cw, ch) = (sc(cw).max(1), sc(ch).max(1));
-            let cols = ((client_width - PAD * 2) / cw).max(1);
-            let col = ((pt.x - PAD).max(0) / cw).min(cols - 1);
-            let row = ((pt.y - (PAD + title_h()) + scroll) / ch).max(0);
+            let avail = (body.right - body.left - PAD * 2).max(1);
+            let cols = (avail / cw).max(1);
+            let cell_w = (avail / cols).max(cw);
+            let col = ((pt.x - (body.left + PAD)).max(0) / cell_w).min(cols - 1);
+            let row = ((pt.y - (body.top + PAD) + scroll) / ch).max(0);
             row * cols + col
         }
-        View::List => ((pt.y - (PAD + title_h()) + scroll).max(0) / sc(ROW).max(1)).max(0),
+        View::List => ((pt.y - (body.top + PAD) + scroll).max(0) / sc(ROW).max(1)).max(0),
     };
     Some((raw.max(0) as usize).min(n - 1))
 }

@@ -42,12 +42,14 @@ pub(crate) fn move_to_fence(i: usize, drop: POINT) -> bool {
         if f.locked { return None; }
         let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
         unsafe { GetClientRect(hw, &mut rc); }
-        if pt.y < title_h() {
-            let layout = title_layout(rc.right, f.sheets.len(), f.tab_scroll.get());
-            return tab_at(&layout, pt.x).map(|t| (t, None));
+        let layout = fence_layout(rc.right, rc.bottom, f.sheets.len(), f.tab_scroll.get(), f.tab_pos);
+        let in_strip = pt.x >= layout.strip.left && pt.x < layout.strip.right && pt.y >= layout.strip.top && pt.y < layout.strip.bottom;
+        if in_strip {
+            return tab_at(&layout, pt).map(|t| (t, None));
         }
+        if pt.y < title_h() { return Some((f.active, None)); }
         let sh = f.sheets.get(f.active)?;
-        Some((f.active, item_at_scroll(pt, sh, rc.right, sh.items.len(), f.scroll.get())))
+        Some((f.active, item_at_scroll(pt, sh, layout.body, sh.items.len(), f.scroll.get())))
     }) else { return false };
     let selected = selection_indices(i);
     let moved = FENCES.lock().ok().map_or(0, |mut fences| {

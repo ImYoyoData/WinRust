@@ -36,6 +36,8 @@ struct Glass {
     fill: usize,
     float: usize,
     kbd: usize,
+    /// What an auto-hidden dock leaves behind: 0 = nothing, 1 = shrink/notch miniature, 2 = bottom line.
+    hide_style: usize,
     apps: Vec<String>,
     seen: Vec<(String, String)>,
     debounce: bg::SaveDebouncer,
@@ -66,6 +68,7 @@ impl Glass {
             fill: 0,
             float: 0,
             kbd: 0,
+            hide_style: 0,
             apps: st::dock_apps(),
             seen: if sync_io { st::dock_seen() } else { Vec::new() },
             debounce: bg::SaveDebouncer::default(),
@@ -110,7 +113,8 @@ impl Glass {
         self.appearance = (cfg.appearance as usize).min(2);
         self.search = [0, 2, 1][(cfg.search as usize).min(2)]; // shown as Off, Icon, Pill
         self.fill = cfg.fill as usize;
-        self.float = if cfg.float { 2 } else if cfg.shelf { 0 } else { 1 }; // shown as Notch, Hides, Stays
+        self.float = if cfg.float { 2 } else if cfg.hide_style == 1 { 0 } else { 1 }; // shown as Notch, Hides, Stays
+        self.hide_style = cfg.hide_style.min(2) as usize;
         self.kbd = (cfg.kbd as usize).min(2);
         self.round = cfg.round as f32 / 100.0;
         self.font = if st::custom_ui_font().is_some() { 3 } else { (cfg.font as usize).min(3) };
@@ -125,8 +129,8 @@ impl Glass {
         self.cfg.search = [0, 2, 1][self.search.min(2)];
         self.cfg.fill = self.fill == 1;
         self.cfg.float = self.float == 2;
-        self.cfg.shelf = self.float != 1;
-        self.cfg.kbd = self.kbd.min(2) as u8;
+        self.cfg.hide_style = self.hide_style.min(2) as u8;
+        self.kbd = self.kbd.min(2);
         self.cfg.round = (self.round * 100.0).round() as u8;
         let font_changed = self.cfg.font != self.font.min(3) as u8;
         self.cfg.font = self.font.min(3) as u8;
@@ -154,7 +158,7 @@ impl App for Glass {
         if self.welcome && !self.shot {
             st::welcome_seen();
         }
-        ctx.theme.dark = true;
+        ctx.theme.dark = self.dark();
         ctx.theme.accent = accent_color(self.accent);
         ctx.theme.reduce_motion = !winrust_common::motion::enabled(); // Windows' animation effects (see rust-glass)
         if let Some((w, h, px)) = self.wall.take() {
@@ -174,7 +178,7 @@ impl App for Glass {
             self.wall_id = Some(ctx.add_image(w, h, px));
         }
         let screen = ctx.screen;
-        ctx.theme.dark = true;
+        ctx.theme.dark = self.dark();
         ctx.theme.accent = accent_color(self.accent);
         ctx.theme.reduce_motion = !winrust_common::motion::enabled(); // Windows' animation effects (reread while open)
         // the wallpaper, cropped to fill the window
@@ -191,6 +195,7 @@ impl App for Glass {
         }
 
         let before = (self.cfg, self.tint, self.clarity, self.appearance, self.round, self.font, self.icon, self.accent, self.search, self.fill, self.float, self.kbd);
+        let before_extra = self.hide_style;
         let bar = (self.screens.picked, self.screens.own, self.screens.parts);
         let switched_screen = if self.welcome {
             self.welcome(ctx);
@@ -211,7 +216,7 @@ impl App for Glass {
             self.flush_pending();
             self.screens.own = next;
             self.set_own();
-        } else if before != (self.cfg, self.tint, self.clarity, self.appearance, self.round, self.font, self.icon, self.accent, self.search, self.fill, self.float, self.kbd) || bar.2 != self.screens.parts {
+        } else if before != (self.cfg, self.tint, self.clarity, self.appearance, self.round, self.font, self.icon, self.accent, self.search, self.fill, self.float, self.kbd) || before_extra != self.hide_style || bar.2 != self.screens.parts {
             self.debounce.mark(before.7 != self.accent, std::time::Instant::now());
         }
         let now = std::time::Instant::now();
